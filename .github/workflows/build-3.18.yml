@@ -61,15 +61,6 @@ jobs:
           cd kernel
           bash ../scripts/disable-werror.sh .
 
-      - name: Generate vendor include paths
-        run: |
-          cd kernel
-          python3 ../scripts/gen-vendor-paths.py . vendor-paths.mk
-          echo "--- строк с -I:"
-          grep -c "KBUILD_CFLAGS" vendor-paths.mk
-          echo "--- подключение:"
-          grep -n "vendor-paths" Makefile
-
       - name: Config
         run: |
           cd kernel
@@ -106,7 +97,7 @@ jobs:
           # выключаем на время самой сборки.
           set +e
 
-          for i in $(seq 1 15); do
+          for i in $(seq 1 30); do
             echo "===== попытка сборки $i ====="
             # -k: не останавливаться на первой ошибке, а собрать максимум
             # и показать сразу все недостающие заголовки (чиним пачкой)
