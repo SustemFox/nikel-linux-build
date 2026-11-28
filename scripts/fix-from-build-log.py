@@ -120,12 +120,29 @@ def read(p):
     except OSError:
         return ""
 
+def nearest_makefile_dir(d):
+    """Каталог компиляции не обязан иметь свой Makefile: подкаталоги
+    (например videox/, dispsys/) собираются из Makefile'а родителя.
+    Тогда -I нужно класть в ближайшего предка с Makefile'ом."""
+    p = d
+    while p and p != ".":
+        if os.path.isfile(os.path.join(p, "Makefile")):
+            return p
+        p = os.path.dirname(p)
+    return None
+
 changed = 0
 for d, hds in sorted(need.items()):
     mk = os.path.join(d, "Makefile")
     if not os.path.isfile(mk):
-        print("  (нет Makefile в %s) для %s" % (d, ", ".join(sorted(hds))))
-        continue
+        # ищем ближайшего родителя с Makefile'ом
+        parent = nearest_makefile_dir(os.path.dirname(d))
+        if parent:
+            mk = os.path.join(parent, "Makefile")
+            d = parent
+        else:
+            print("  (нет Makefile для %s) для %s" % (d, ", ".join(sorted(hds))))
+            continue
     txt = read(mk)
     have = {norm(e.replace("$(srctree)", ".")) for e in re.findall(r'-I(\S+)', txt)}
     add = []
