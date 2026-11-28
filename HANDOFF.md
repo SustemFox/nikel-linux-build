@@ -77,3 +77,12 @@
 1. Тест на телефоне: boot.img → recovery, ubuntu.img → /data, цель — SSH/telnet и dmesg (даже без вендора).
 2. Найти ShiftOS 8.1 vendor.img SHIFT5me/6m; собрать vendor по варианту (b) локально; добавить в ut/build-ut.sh опцию VENDOR_DIR (подкладывать в TMP/system/android/vendor перед build-tarball).
 3. Если 24.04 не стартует на 3.18 — пересобрать с ut_release=focal (workflow_dispatch).
+
+## Решение по тесту (2026-11-29 01:18)
+- Пользователь протестирует завтра (2026-11-29 днём). Договорились шить в **boot** (не recovery): бэкап boot в TWRP → ubuntu.img в /data → `fastboot flash boot boot.img`. TWRP остаётся, откат — восстановление boot из бэкапа.
+- Почему 8.1 vendor: для MT6797 нет вендора Android 9; Halium 9 работает поверх Treble-вендора 8.x (SHIFT6m, Gemini — vndk-26). Сток nikel — 6.0, 7.1/8.1 неофициальные; пользователь принял путь 8.1 (Wi-Fi важнее звонков), явного «да» не было.
+
+## TWRP zip (2026-11-29 01:25)
+- Ветка ut-nikel: `twrp-zip/META-INF/com/google/android/update-binary` (бэкап boot → /sdcard/ut-nikel-boot-backup.img, проверка 4,4 ГБ в /data, ubuntu.img.gz → /data/ubuntu.img, boot.img → boot), workflow `pack-twrp-zip.yml` (input run_id; пуш в twrp-zip/** тоже запускает).
+- Release: https://github.com/SustemFox/nikel-linux-build/releases/tag/ut-nikel-46183628379 (zip 1,19 ГБ). Отдан пользователю, тест завтра. В TWRP не проверен.
+- Внимание: пуш в ut/** запускает build-ut (13 мин) — лишние запуски отменять.
