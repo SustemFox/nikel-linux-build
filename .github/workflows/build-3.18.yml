@@ -7,13 +7,13 @@ on:
         default: "nt35532_fhd_boe_vdo_lcm"
       jobs:
         description: "Параллельных задач сборки"
-        default: "4"
+        default: "8"
 permissions:
   contents: read
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 360          # цикл самопочинки делает много итераций
     steps:
       - name: Checkout this repo
         uses: actions/checkout@v4
