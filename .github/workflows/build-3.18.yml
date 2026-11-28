@@ -3,9 +3,10 @@ on:
   workflow_dispatch:
     inputs:
       lcm:
-        description: "Имя LCM-драйвера (config CUSTOM_KERNEL_LCM)"
+        description: "Имя LCM-драйвера (CONFIG_CUSTOM_KERNEL_LCM)"
         default: "nt35532_fhd_boe_vdo_lcm"
       jobs:
+        description: "Параллельных задач сборки"
         default: "4"
 permissions:
   contents: read
@@ -27,8 +28,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             bc bison flex libssl-dev libncurses-dev \
-            python3 zip unzip ccache git curl xz-utils \
-            make gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu || true
+            python3 zip unzip ccache git curl xz-utils make || true
 
       - name: Fetch kernel source (Ruben1863 nikel 3.18.22)
         run: |
@@ -41,8 +41,8 @@ jobs:
             https://codeload.github.com/LineageOS/android_prebuilts_gcc_linux-x86_aarch64_aarch64-linux-android-4.9/tar.gz/refs/heads/lineage-19.1
           mkdir -p toolchain && tar xzf tc.tar.gz -C toolchain --strip-components=1
           export CROSS_COMPILE=$PWD/toolchain/bin/aarch64-linux-android-
-          $CROSS_COMPILE-gcc --version | head -1
-          $CROSS_COMPILE-ld --version | head -1
+          "$CROSS_COMPILE"gcc --version | head -1
+          "$CROSS_COMPILE"ld --version | head -1
 
       - name: Apply patches
         run: |
@@ -60,13 +60,11 @@ jobs:
           export CROSS_COMPILE=$PWD/../toolchain/bin/aarch64-linux-android-
           export LOCALVERSION=-nikel-linux
           make nikel_defconfig
-          # LCM из входного параметра
           scripts/config --file .config --set-str CONFIG_CUSTOM_KERNEL_LCM "${{ github.event.inputs.lcm }}"
           scripts/config --file .config --set-str CONFIG_LOCALVERSION "-nikel-linux"
-          # initramfs: нужен рабочий rootfs, иначе ядро не загрузится
           scripts/config --file .config --disable BLK_DEV_INITRD
           make olddefconfig
-          grep -E "CUSTOM_KERNEL_LCM|CROSS_COMPILE|LOCALVERSION" .config || true
+          grep -E "CUSTOM_KERNEL_LCM|APPENDED_DTB|BLK_DEV_INITRD" .config || true
 
       - name: Build
         run: |
@@ -74,14 +72,21 @@ jobs:
           export ARCH=arm64
           export CROSS_COMPILE=$PWD/../toolchain/bin/aarch64-linux-android-
           export LOCALVERSION=-nikel-linux
-          make -j"${{ github.event.inputs.jobs }}" Image.gz dtbs 2>&1 | tail -100
-          ls -la arch/arm64/boot/Image.gz arch/arm64/boot/dts/mediatek/*.dtb 2>/dev/null || true
+          set -o pipefail
+          make -j"${{ github.event.inputs.jobs }}" Image.gz-dtb dtbs 2>&1 | tee build.log | tail -80
+          echo "--- результаты сборки:"
+          ls -la arch/arm64/boot/Image.gz* arch/arm64/boot/dts/*.dtb 2>&1 || true
+          find arch/arm64/boot -name '*.dtb' -o -name 'Image.gz*' | head -20
 
       - name: Upload artifacts
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: nikel-3.18
+          if-no-files-found: warn
           path: |
+            kernel/arch/arm64/boot/Image.gz-dtb
             kernel/arch/arm64/boot/Image.gz
-            kernel/arch/arm64/boot/dts/**/*.dtb
+            kernel/arch/arm64/boot/dts/*.dtb
             kernel/.config
+            kernel/build.log
