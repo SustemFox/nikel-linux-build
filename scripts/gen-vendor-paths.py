@@ -79,14 +79,13 @@ mk = "Makefile"
 if os.path.isfile(mk):
     txt = open(mk, errors="replace").read()
     if out_rel not in txt:
-        marker = "# vendor-заголовки MediaTek (пути сгенерированы)\n"
-        pos = txt.find("KBUILD_CFLAGS")
-        if pos != -1:
-            nl = txt.find("\n", pos)
-            out = txt[:nl + 1] + "\n" + marker + inc_line + txt[nl + 1:]
-        else:
-            out = marker + inc_line + txt
+        # Вставляем в САМОЕ НАЧАЛО файла: в корневом Makefile идёт
+        # "KBUILD_CFLAGS += ... \" с продолжением, и вставка в середину
+        # разрывает перенос -> "recipe commences before first target".
+        marker = ("# vendor-заголовки MediaTek (пути сгенерированы)\n"
+                  "# файл подключается первым, чтобы -I действовали везде\n")
+        out = marker + inc_line + "\n" + txt
         open(mk, "w", errors="replace").write(out)
-        print("Makefile: подключён %s" % out_rel)
+        print("Makefile: подключён %s (в начало)" % out_rel)
 
 print("Каталогов всего: %d, без конфликтов имён: %d -> %s" % (len(dir_hdrs), len(good_dirs), out_rel))
