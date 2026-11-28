@@ -97,9 +97,11 @@ jobs:
           # выключаем на время самой сборки.
           set +e
 
-          for i in $(seq 1 10); do
+          for i in $(seq 1 40); do
             echo "===== попытка сборки $i ====="
-            make -j"${{ github.event.inputs.jobs }}" Image.gz-dtb dtbs > build.log 2>&1
+            # -k: не останавливаться на первой ошибке, а собрать максимум
+            # и показать сразу все недостающие заголовки (чиним пачкой)
+            make -k -j"${{ github.event.inputs.jobs }}" Image.gz-dtb dtbs > build.log 2>&1
             rc=$?
             tail -40 build.log
             if [ "$rc" = "0" ]; then
