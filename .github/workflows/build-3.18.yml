@@ -47,11 +47,14 @@ jobs:
       - name: Apply patches
         run: |
           cd kernel
+          shopt -s nullglob
           for p in ../patches/*.patch; do
-            [ -e "$p" ] || continue
-            echo "applying $p"
-            git apply --check "$p" || git apply "$p" || echo "WARN: patch $p не применился, продолжаем"
+            echo "=== applying $p"
+            git apply -v "$p" || { echo "ERROR: patch $p не применился"; exit 1; }
           done
+          echo "--- проверка результата:"
+          grep -n "mt_cpufreq.h" drivers/cpufreq/cpufreq.c
+          grep -n "mt-plat/sync_write.h" drivers/misc/mediatek/base/power/mt6797/mt_eem2.h
 
       - name: Config
         run: |
