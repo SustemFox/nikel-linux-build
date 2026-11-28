@@ -86,3 +86,7 @@
 - Ветка ut-nikel: `twrp-zip/META-INF/com/google/android/update-binary` (бэкап boot → /sdcard/ut-nikel-boot-backup.img, проверка 4,4 ГБ в /data, ubuntu.img.gz → /data/ubuntu.img, boot.img → boot), workflow `pack-twrp-zip.yml` (input run_id; пуш в twrp-zip/** тоже запускает).
 - Release: https://github.com/SustemFox/nikel-linux-build/releases/tag/ut-nikel-46183628379 (zip 1,19 ГБ). Отдан пользователю, тест завтра. В TWRP не проверен.
 - Внимание: пуш в ut/** запускает build-ut (13 мин) — лишние запуски отменять.
+
+## Проверка zip (2026-11-29 01:30)
+- Структура релиза проверена удалённо: update-binary 2312 Б (sh -n ок), boot.img 14 243 840 Б, ubuntu.img.gz 1 171 167 305 Б. На телефоне/TWRP не запускался.
+- Завтра: тест пользователем; отладку продолжает другой ИИ по этому файлу.
