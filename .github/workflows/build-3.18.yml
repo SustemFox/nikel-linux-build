@@ -56,14 +56,6 @@ jobs:
           grep -n "mt_cpufreq.h" drivers/cpufreq/cpufreq.c
           grep -n "mt-plat/sync_write.h" drivers/misc/mediatek/base/power/mt6797/mt_eem2.h
 
-      - name: Add missing include dirs (-I)
-        run: |
-          cd kernel
-          python3 ../scripts/fix-include-dirs.py .
-          echo "--- проверка (должны быть -I):"
-          grep -n "ccflags" drivers/misc/mediatek/base/power/mt6797/Makefile | tail -3
-          grep -n "ccflags" drivers/mmc/host/mediatek/mt6797/Makefile | tail -3
-
       - name: Disable -Werror in vendor Makefiles
         run: |
           cd kernel
@@ -93,21 +85,49 @@ jobs:
           make olddefconfig
           grep -E "CUSTOM_KERNEL_LCM|APPENDED_DTB|BLK_DEV_INITRD|DEVTMPFS|PROC_FS|SYSFS" .config || true
 
-      - name: Build
+      - name: Build (with auto-fix of include paths)
         run: |
           cd kernel
           export ARCH=arm64
           export CROSS_COMPILE=$PWD/../toolchain/bin/aarch64-linux-android-
           export LOCALVERSION=-nikel-linux
-          set -o pipefail
-          # В дереве MediaTek 3.18 включён -Werror, а gcc 4.9 ругается на
-          # maybe-uninitialized в проприетарном Wi-Fi/драйверах. Для порта
-          # это не блокер — отключаем превращение предупреждений в ошибки.
           export KCFLAGS="$KCFLAGS -Wno-maybe-uninitialized"
-          make -j"${{ github.event.inputs.jobs }}" Image.gz-dtb dtbs 2>&1 | tee build.log | tail -80
+          # GitHub запускает шаги с bash -e: падение make прервало бы шаг
+          # до того, как мы успеем починить Makefile. Поэтому errexit
+          # выключаем на время самой сборки.
+          set +e
+
+          for i in $(seq 1 10); do
+            echo "===== попытка сборки $i ====="
+            make -j"${{ github.event.inputs.jobs }}" Image.gz-dtb dtbs > build.log 2>&1
+            rc=$?
+            tail -40 build.log
+            if [ "$rc" = "0" ]; then
+              echo "СБОРКА УСПЕШНА"
+              break
+            fi
+            # чиним только include-ошибки ("No such file or directory" для .h)
+            if ! grep -q "fatal error: .*\.h: No such file or directory" build.log; then
+              echo "Ошибка не связана с include - останавливаюсь"
+              tail -60 build.log
+              exit 1
+            fi
+            echo "--- include-ошибки, чиню Makefile'ы:"
+            python3 ../scripts/fix-from-build-log.py . build.log
+            echo "--- проверка синтаксиса изменённых Makefile:"
+            for mk in $(git -C . diff --name-only | grep Makefile$); do
+              make -f "$mk" -n --no-print-directory >/dev/null 2>&1 || echo "BROKEN: $mk"
+            done
+          done
+
           echo "--- результаты сборки:"
-          ls -la arch/arm64/boot/Image.gz* arch/arm64/boot/dts/*.dtb 2>&1 || true
-          find arch/arm64/boot -name '*.dtb' -o -name 'Image.gz*' | head -20
+          ls -la arch/arm64/boot/Image.gz* 2>&1 || true
+          find arch/arm64/boot -name '*.dtb' | head -10
+          if [ ! -f arch/arm64/boot/Image.gz-dtb ]; then
+            echo "ИТОГ: Image.gz-dtb не собран"
+            tail -60 build.log
+            exit 1
+          fi
 
       - name: Upload artifacts
         if: always()
@@ -118,6 +138,6 @@ jobs:
           path: |
             kernel/arch/arm64/boot/Image.gz-dtb
             kernel/arch/arm64/boot/Image.gz
-            kernel/arch/arm64/boot/dts/*.dtb
+            kernel/arch/arm64/boot/dts/**/*.dtb
             kernel/.config
             kernel/build.log
