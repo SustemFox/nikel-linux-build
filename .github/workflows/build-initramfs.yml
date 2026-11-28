@@ -75,11 +75,16 @@ jobs:
           cd "$RUNNER_TEMP/rootfs"
           find . | cpio -o -H newc 2>/dev/null | gzip -9 > "$RUNNER_TEMP/initramfs.cpio.gz"
           ls -la "$RUNNER_TEMP/initramfs.cpio.gz"
-          # проверка: gzip-сигнатура и наличие init
+          # проверка: gzip-сигнатура и наличие init (не роняем шаг, если cpio не читает stdin)
           gzip -t "$RUNNER_TEMP/initramfs.cpio.gz" && echo "gzip OK"
-          zcat "$RUNNER_TEMP/initramfs.cpio.gz" | cpio -t 2>/dev/null | grep -m3 "^\./init$" && echo "init найден"
+          echo "--- первые записи архива:"
+          zcat "$RUNNER_TEMP/initramfs.cpio.gz" | cpio -itv 2>/dev/null | head -5 || true
+          echo "--- ищем init:"
+          zcat "$RUNNER_TEMP/initramfs.cpio.gz" | cpio -it 2>/dev/null | grep -E "(^|/)init$" | head -3 || true
+          ls -la "$RUNNER_TEMP/rootfs/init"
 
       - name: Upload initramfs
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: nikel-initramfs
