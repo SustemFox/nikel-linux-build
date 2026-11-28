@@ -4,12 +4,16 @@
 
 gcc пишет:
   <файл>:<стр>:<кол>: fatal error: <заголовок>.h: No such file or directory
-а make следом — цель, где собирался этот .c:
-  make[N]: *** [scripts/Makefile.build:258: <каталог>/<файл>.o] Error 1
+а перед этим - строка компиляции:
+  CC      <каталог сборки>/<путь к .o>
+и после - цель make:
+  make[N]: *** [scripts/Makefile.build:258: <путь к .o>] Error 1
 
-По этим данным понятно, чего не хватает: заголовок лежит в каталоге C дерева,
-а компилировался код в каталоге D. Quoted include ищет относительно каталога
-ВКЛЮЧАЮЩЕГО файла, поэтому нужен -I C в Makefile'е каталога D.
+Ключевое: каталог, из которого идёт компиляция, - это префикс ДО "/./"
+в пути .o (например "drivers/.../ext_disp/mt6797/./../extd_multi_control.o"
+компилируется из "drivers/.../ext_disp/mt6797"). Именно туда и нужен -I
+с каталогом заголовка: quoted include ищет относительно каталога
+ВКЛЮЧАЮЩЕГО файла, а не каталога сборки.
 
 Скрипт не трогает исходники - только дописывает -I в Makefile'ы.
 
@@ -26,6 +30,7 @@ PROJECT = "nikel"
 SKIP_DIRS = ("drivers/misc/mediatek/gpu/gpu_mali",)
 
 ERR_RE = re.compile(r'fatal error:\s*(?P<hd>[^\s:]+):\s*No such file or directory')
+CC_RE = re.compile(r'\bCC\s+(?P<obj>\S+\.o)\s*$')
 OBJ_RE = re.compile(r'make\[\d+\]: \*\*\* \[scripts/Makefile\.build:\d+:\s*(?P<obj>[^\]]+\.o)\] Error')
 
 def norm(p):
@@ -36,43 +41,68 @@ def norm(p):
 def under(d, r):
     return d == r or d.startswith(r + os.sep)
 
+def build_dir(objpath):
+    """Каталог, из которого компилируется объект.
+    "a/b/mt6797/./../x.o" -> "a/b/mt6797" (префикс до /./)
+    "a/b/x.o"             -> "a/b"
+    """
+    p = objpath.strip()
+    i = p.find("/./")
+    if i != -1:
+        return norm(p[:i])
+    return os.path.dirname(norm(p))
+
 try:
     txt = open(log, errors="replace").read()
 except OSError:
     print("нет лога:", log)
     sys.exit(0)
 
-# --- пары (заголовок, каталог сборки): fatal error -> ближайшая цель make ---
-need = collections.defaultdict(set)
-missing = set()
 lines = txt.splitlines()
+
+# для каждой строки с fatal error ищем nearest CC (каталог сборки)
+need = collections.defaultdict(set)   # каталог сборки -> заголовки
+missing = set()
+last_cc = None
 for i, line in enumerate(lines):
+    cm = CC_RE.search(line)
+    if cm:
+        last_cc = build_dir(cm.group("obj"))
     m = ERR_RE.search(line)
     if not m:
         continue
     hd = m.group("hd")
     if "/" in hd:
-        continue                      # явный путь - разбираемся отдельно
-    obj = None
-    for j in range(i + 1, min(i + 40, len(lines))):
-        om = OBJ_RE.search(lines[j])
-        if om:
-            obj = om.group("obj")
-            break
-    if not obj:
         continue
-    need[os.path.dirname(norm(obj))].add(hd)
+    d = None
+    # ищем CC непосредственно перед ошибкой (в пределах 5 строк)
+    for j in range(i - 1, max(-1, i - 6), -1):
+        cm = CC_RE.search(lines[j])
+        if cm:
+            d = build_dir(cm.group("obj"))
+            break
+    if d is None:
+        d = last_cc
+    if d is None:
+        # запасной вариант: цель make
+        for j in range(i, min(i + 40, len(lines))):
+            om = OBJ_RE.search(lines[j])
+            if om:
+                d = build_dir(om.group("obj"))
+                break
+    if d:
+        need[d].add(hd)
 
 # --- индекс заголовков ---
 hdr_dirs = collections.defaultdict(list)
 for dirpath, dirnames, filenames in os.walk("."):
-    d = norm(dirpath)
-    if any(under(d, s) for s in SKIP_DIRS):
+    dd = norm(dirpath)
+    if any(under(dd, s) for s in SKIP_DIRS):
         dirnames[:] = []
         continue
     for fn in filenames:
         if fn.endswith(".h"):
-            hdr_dirs[fn].append(d)
+            hdr_dirs[fn].append(dd)
 
 def pick(hd):
     cands = hdr_dirs.get(os.path.basename(hd), [])
@@ -94,6 +124,7 @@ changed = 0
 for d, hds in sorted(need.items()):
     mk = os.path.join(d, "Makefile")
     if not os.path.isfile(mk):
+        print("  (нет Makefile в %s) для %s" % (d, ", ".join(sorted(hds))))
         continue
     txt = read(mk)
     have = {norm(e.replace("$(srctree)", ".")) for e in re.findall(r'-I(\S+)', txt)}
@@ -126,7 +157,7 @@ for d, hds in sorted(need.items()):
     with open(mk, "w", errors="replace") as f:
         f.write(out)
     changed += 1
-    print("  %s: +%d -I" % (d, len(add)))
+    print("  %s: +%d -I (%s)" % (d, len(add), ", ".join(add)))
 
 print("ИТОГО: Makefile-ов изменено %d" % changed)
 if missing:

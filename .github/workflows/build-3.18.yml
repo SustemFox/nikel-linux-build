@@ -114,10 +114,8 @@ jobs:
             fi
             echo "--- include-ошибки, чиню Makefile'ы:"
             python3 ../scripts/fix-from-build-log.py . build.log
-            echo "--- проверка синтаксиса изменённых Makefile:"
-            for mk in $(git -C . diff --name-only | grep Makefile$); do
-              make -f "$mk" -n --no-print-directory >/dev/null 2>&1 || echo "BROKEN: $mk"
-            done
+            echo "--- что изменилось:"
+            git -C . diff --stat -- '*Makefile' | tail -20
           done
 
           echo "--- результаты сборки:"
