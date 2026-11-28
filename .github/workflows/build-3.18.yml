@@ -61,6 +61,14 @@ jobs:
           cd kernel
           bash ../scripts/disable-werror.sh .
 
+      - name: Generate vendor include paths (unique names only)
+        run: |
+          cd kernel
+          python3 ../scripts/gen-vendor-paths.py . vendor-paths.mk
+          echo "--- -I добавлено:"
+          grep -c "KBUILD_CFLAGS" vendor-paths.mk
+          grep -n "vendor-paths" Makefile
+
       - name: Config
         run: |
           cd kernel

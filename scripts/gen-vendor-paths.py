@@ -1,110 +1,92 @@
 #!/usr/bin/env python3
 """
-Генерирует единый файл с -I путями ко всем vendor-заголовкам дерева MediaTek.
+Генерирует общий файл с -I путями к vendor-заголовкам дерева MediaTek 3.18.
 
-Проблема: ALPS-дерево (3.18) собиралось с ручным -I в каждом Makefile, и
-часть заголовков нигде не прописана. Добавлять -I поштучно в сотни
-Makefile'ов нереально. Но все эти заголовки лежат в известных каталогах
-дерева - достаточно перечислить их в одном файле и подключить его
-в корневом Makefile.
+Зачем: ALPS-дерево собиралось системой mk, которая передавала сотни -I.
+В kernel- сборке их нет, и часть заголовков не резолвится.
 
-Скрипт:
-  * обходит дерево, находит все каталоги с .h (кроме gpu_mali, где
-    одноимённые заголовки вариантов выбираются через -I)
-  * пишет <out> вида:  KBUILD_CFLAGS += -I<путь>
-  * дописывает в корневой Makefile: -include $(srctree)/<out>
+Как безопасно: путь добавляется ТОЛЬКО если имя заголовка уникально во всём
+vendor-дереве. Иначе есть риск, что общий -I подхватит не тот файл
+(cmdq_core.h есть в cmdq/hv1 и cmdq/v2, aa_fsm.h - в wlan/gen2 и gen3,
+bmt.h - в nand/v1 и v2, и т.д.). Такие случаи чинит точечный фиксер по логу.
 
-Запуск: gen-vendor-paths.py <корень дерева> [путь out.mk]
+Запуск: gen-vendor-paths.py <корень дерева> [out.mk]
 """
-import os, re, sys
+import os, sys, collections
 
 root = os.path.abspath(sys.argv[1] if len(sys.argv) > 1 else ".")
 out_rel = sys.argv[2] if len(sys.argv) > 2 else "vendor-paths.mk"
 os.chdir(root)
 
-# Область: только vendor-каталоги MediaTek. Если включить всё дерево,
-# одноимённые заголовки (base.h в drivers/base и drivers/pnp, common.h,
-# config.h и т.п.) начнут конфликтовать по порядку -I, и компиляция
-# пойдёт не по тем файлам. Это уже ломало сборку.
-INCLUDE_ROOTS = (
-    "drivers/misc/mediatek",
-    "drivers/mmc/host/mediatek",
-    "drivers/input/touchscreen/mediatek",
-    "drivers/input/fingerprint",
-    "drivers/spi/mediatek",
-    "drivers/pinctrl/mediatek",
-    "drivers/watchdog/mediatek",
-    "drivers/uart/mediatek",
-    "drivers/mtd/mediatek",
-    "drivers/thermal/mediatek",
-    "drivers/memory/mediatek",
-    "drivers/usb/2701_xhci",
-    "drivers/char/mediatek",
-    "drivers/i2c/busses",
-    "drivers/video/mediatek",
+ROOTS = (
+    "drivers/misc/mediatek", "drivers/mmc/host/mediatek",
+    "drivers/input/touchscreen/mediatek", "drivers/input/fingerprint",
+    "drivers/spi/mediatek", "drivers/pinctrl/mediatek",
+    "drivers/watchdog/mediatek", "drivers/uart/mediatek",
+    "drivers/mtd/mediatek", "drivers/thermal/mediatek",
+    "drivers/memory/mediatek", "drivers/usb/2701_xhci",
+    "drivers/char/mediatek", "drivers/i2c/busses", "drivers/video/mediatek",
 )
-# gpu_mali: одноимённые заголовки вариантов выбираются через -I
+# каталоги с одноимёнными заголовками разных вариантов - исключаем целиком,
+# их чинит точечный фиксер
 SKIP = (
     "drivers/misc/mediatek/gpu/gpu_mali",
-    "drivers/misc/mediatek/gpu/gpu_mali/mali-EAC",
-    "drivers/misc/mediatek/connectivity/wlan/gen3/os/linux/include",
+    "drivers/misc/mediatek/connectivity/wlan/gen2",
+    "drivers/misc/mediatek/connectivity/wlan/gen3/common",
 )
-
-# корневые Makefile'ы ядра - туда добавляем -include
-TOP_MAKEFILES = ["Makefile"]
 
 def norm(p):
     while p.startswith("./"):
         p = p[2:]
     return os.path.normpath(p)
 
-dirs = []
-for dirpath, dirnames, filenames in os.walk("."):
-    d = norm(dirpath)
-    if any(d == s or d.startswith(s + "/") for s in SKIP):
-        dirnames[:] = []
-        continue
-    # на корне спускаемся внутрь; дальше режем не-vendor каталоги.
-    # Промежуточные каталоги (drivers, drivers/misc, ...) резать нельзя -
-    # иначе срежется всё поддерево.
-    if d != "." and not (any(r == d or d.startswith(r + "/") for r in INCLUDE_ROOTS)
-                        or any(r.startswith(d + "/") for r in INCLUDE_ROOTS)):
-        dirnames[:] = []
-        continue
-    if not any(fn.endswith(".h") for fn in filenames):
-        continue
-    dirs.append(d)
+def under(d, roots):
+    return any(d == r or d.startswith(r + "/") for r in roots)
 
-dirs.sort(key=lambda p: (p.count("/"), p))
+# 1) собрать все заголовки: имя -> каталоги
+where = collections.defaultdict(set)
+dir_hdrs = collections.defaultdict(set)
+for r in ROOTS:
+    if not os.path.isdir(r):
+        continue
+    for dp, dn, fn in os.walk(r):
+        d = norm(dp)
+        if any(d == s or d.startswith(s + "/") for s in SKIP):
+            dn[:] = []
+            continue
+        for f in fn:
+            if f.endswith(".h"):
+                where[f].add(d)
+                dir_hdrs[d].add(f)
 
-out_path = out_rel
-with open(out_path, "w") as f:
+# 2) каталог берём, только если ВСЕ его заголовки уникальны
+good_dirs = set()
+for d, hdrs in dir_hdrs.items():
+    if all(len(where[h]) == 1 for h in hdrs):
+        good_dirs.add(d)
+
+# 3) писать
+with open(out_rel, "w") as f:
     f.write("# Сгенерировано scripts/gen-vendor-paths.py - не редактировать руками.\n")
-    f.write("# Пути ко всем vendor-заголовкам дерева MediaTek (ALPS 3.18).\n")
-    f.write("# Нужны, потому что -I в исходных Makefile'ах неполные.\n")
-    for d in dirs:
-        # путь должен быть абсолютным: KBUILD_CFLAGS применяется в каталоге
-        # компиляции, и относительный -I резолвился бы не туда
+    f.write("# Пути к vendor-заголовкам MediaTek (ALPS 3.18), где имя заголовка\n")
+    f.write("# уникально. Конфликтные имена чинит scripts/fix-from-build-log.py.\n")
+    for d in sorted(good_dirs):
         f.write("KBUILD_CFLAGS += -I$(srctree)/%s\n" % d)
 
-print("Каталогов с заголовками: %d -> %s" % (len(dirs), out_path))
-
-# подключаем файл в корневые Makefile'ы
+# 4) подключить в корневой Makefile
 inc_line = "-include $(srctree)/%s\n" % out_rel
-for mk in TOP_MAKEFILES:
-    if not os.path.isfile(mk):
-        continue
+mk = "Makefile"
+if os.path.isfile(mk):
     txt = open(mk, errors="replace").read()
-    if out_rel in txt:
-        print("%s: уже подключён" % mk)
-        continue
-    # вставляем после строки "KBUILD_CFLAGS += ..." в начале файла
-    m = re.search(r'^KBUILD_CFLAGS\s*\+?=.*$', txt, re.M)
-    if m:
-        pos = m.end()
-        out = txt[:pos] + "\n\n# vendor-заголовки MediaTek (пути сгенерированы)\n" + inc_line + txt[pos:]
-    else:
-        # вставляем в самое начало - переменная должна быть определена до использования
-        out = "# vendor-заголовки MediaTek (пути сгенерированы)\n" + inc_line + txt
-    open(mk, "w", errors="replace").write(out)
-    print("%s: подключён" % mk)
+    if out_rel not in txt:
+        marker = "# vendor-заголовки MediaTek (пути сгенерированы)\n"
+        pos = txt.find("KBUILD_CFLAGS")
+        if pos != -1:
+            nl = txt.find("\n", pos)
+            out = txt[:nl + 1] + "\n" + marker + inc_line + txt[nl + 1:]
+        else:
+            out = marker + inc_line + txt
+        open(mk, "w", errors="replace").write(out)
+        print("Makefile: подключён %s" % out_rel)
+
+print("Каталогов всего: %d, без конфликтов имён: %d -> %s" % (len(dir_hdrs), len(good_dirs), out_rel))
