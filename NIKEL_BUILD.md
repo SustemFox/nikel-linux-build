@@ -100,3 +100,20 @@ Magisk 31.1, `magisk_patched-31100_DalM3.img` — рабочий образ boot
 - `bsg100/gemini-linux` — Gemini PDA, Debian 13 на Linux 6.6;
 - `cjdell/gemini-nixos` — NixOS + GNOME + panfrost;
 - `ixoo/gemini-pda-mainline` — Linux 7.1.3, апстрим-first.
+
+## Halium 9 (путь burnutec, ветка `halium-burnutec`, workflow `build-halium-nikel`)
+
+- **База ядра:** UBports `kernel-shift-mt6797`, ветка `halium-9.0` (Linux 3.18.60, коммит `3c9dfd39`, 2025-10-18) —
+  то же ядро SHIFT, на котором работает LOS 15.1 burnutec, но с правками UBports под Halium (SYSVIPC, USER_NS, VT, DEVTMPFS_MOUNT, AppArmor в дереве).
+- **Оверлей nikel:** burnutec `android_kernel_xiaomi_nikel` (коммит `731346f5`, V17): `kernel/` + патчи 0001–0014.
+  Все 14 патчей проверены `git apply --check` на `halium-9.0` — накладываются без конфликтов.
+- **Наши правки:** `patches/halium/0001-*` (фолбэки mt_usb без батарейного фреймворка — то же, что burnutec делает python-вставкой),
+  отключение USB_XHCI_MTK / USB_MTK_DUALMODE / MTK_TINYSYS_SCP_SUPPORT (как у burnutec), `config/halium-nikel.fragment`
+  (по `check-kernel-config` Halium halium-9.0 и `SHIFT6m_defconfig` UBports) через `merge_config.sh`.
+- **Тулчейн:** как у burnutec — Linaro GCC 6.3.1, запасной AOSP GCC 4.9 (x86_64-раннер).
+- **Результат:** артефакт `Image.gz-dtb` (DTB `nikel` в конце gzip, как ждёт LK), `build.log`, `config`, отчёт `check-kernel-config.txt`;
+  `boot-halium-nikel.img` — только если в ручном запуске задан `ramdisk_url` (initrd Halium). Параметры стока: base 0x40078000,
+  kernel 0x8000, ramdisk 0x04f88000, tags 0x03f88000, page 2048, cmdline `bootopt=64S3,32N2,64N2`.
+- **Панель:** по умолчанию Tianma (`nt35596_fhd_tianma_phantom`, как у burnutec); для BOE задайте `lcm` (драйвер BOE в дереве SHIFT не проверен).
+- Не включаются из списка Halium: `FW_LOADER_USER_HELPER` (MTK Kconfig форсирует), `NF_CONNTRACK_ZONES`, `APPARMOR_UNCONFINED_INIT` (нет в 3.18), `CGROUP_MEM_RES_CTLR*`.
+- Локально: `bash scripts/build-halium-kernel.sh` (x86_64, Ubuntu 22.04+). Загрузка на телефоне **не проверена**; первым шагом прошивать в `recovery`.

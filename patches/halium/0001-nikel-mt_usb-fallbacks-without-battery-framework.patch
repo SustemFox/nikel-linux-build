@@ -1,0 +1,31 @@
+From: SustemFox <SustemFox@users.noreply.github.com>
+Subject: [PATCH] nikel: mt_usb fallbacks without MTK_SMART_BATTERY
+
+Same change that burnutec nikel_setup_and_build.sh applies inline with python:
+report STANDARD_HOST and read the PMIC charger-detect bit when the MTK
+battery framework is off.
+---
+diff --git a/drivers/misc/mediatek/mu3d/drv/mt_usb.c b/drivers/misc/mediatek/mu3d/drv/mt_usb.c
+index 3595ce1f..e81ee5e1 100644
+--- a/drivers/misc/mediatek/mu3d/drv/mt_usb.c
++++ b/drivers/misc/mediatek/mu3d/drv/mt_usb.c
+@@ -228,7 +228,8 @@ EXPORT_SYMBOL_GPL(mt_usb_disconnect);
+ static CHARGER_TYPE mu3d_hal_get_charger_type(void)
+ {
+ 	CHARGER_TYPE chg_type;
+-#ifdef BYPASS_PMIC_LINKAGE
++/* nikel: no battery framework yet -> report a standard USB host */
++#if defined(BYPASS_PMIC_LINKAGE) || !defined(CONFIG_MTK_SMART_BATTERY)
+ 	os_printk(K_INFO, "force on");
+ 	chg_type = STANDARD_HOST;
+ #else
+@@ -245,7 +246,8 @@ static bool mu3d_hal_is_vbus_exist(void)
+ 	os_printk(K_INFO, "force on");
+ 	vbus_exist = true;
+ #else
+-#ifdef CONFIG_POWER_EXT
++/* nikel: no battery framework yet -> read the PMIC charger-detect bit */
++#if defined(CONFIG_POWER_EXT) || !defined(CONFIG_MTK_SMART_BATTERY)
+ 	vbus_exist = upmu_get_rgs_chrdet();
+ #else
+ 	vbus_exist = upmu_is_chr_det();
