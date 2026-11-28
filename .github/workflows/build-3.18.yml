@@ -65,6 +65,11 @@ jobs:
           grep -n "mt_gpufreq.h" drivers/misc/mediatek/include/mt-plat/mt6797/include/mach/mt_thermal.h
           grep -n "mt_sd.h" drivers/misc/mediatek/include/mt-plat/sd_misc.h
 
+      - name: Disable -Werror in vendor Makefiles
+        run: |
+          cd kernel
+          bash ../scripts/disable-werror.sh .
+
       - name: Config
         run: |
           cd kernel
@@ -96,6 +101,10 @@ jobs:
           export CROSS_COMPILE=$PWD/../toolchain/bin/aarch64-linux-android-
           export LOCALVERSION=-nikel-linux
           set -o pipefail
+          # В дереве MediaTek 3.18 включён -Werror, а gcc 4.9 ругается на
+          # maybe-uninitialized в проприетарном Wi-Fi/драйверах. Для порта
+          # это не блокер — отключаем превращение предупреждений в ошибки.
+          export KCFLAGS="$KCFLAGS -Wno-maybe-uninitialized"
           make -j"${{ github.event.inputs.jobs }}" Image.gz-dtb dtbs 2>&1 | tee build.log | tail -80
           echo "--- результаты сборки:"
           ls -la arch/arm64/boot/Image.gz* arch/arm64/boot/dts/*.dtb 2>&1 || true
