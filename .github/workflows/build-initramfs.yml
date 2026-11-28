@@ -1,0 +1,88 @@
+name: build-nikel-initramfs
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  initramfs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fetch Alpine minirootfs (aarch64)
+        run: |
+          set -e
+          cd "$RUNNER_TEMP"
+          VER=$(curl -s https://dl-cdn.alpinelinux.org/alpine/latest-stable/releases/aarch64/ \
+                | grep -o 'alpine-minirootfs-[0-9.]*-aarch64\.tar\.gz' | sort -V | tail -1)
+          echo "Alpine: $VER"
+          curl -L --retry 3 -o rootfs.tar.gz "https://dl-cdn.alpinelinux.org/alpine/latest-stable/releases/aarch64/$VER"
+          mkdir -p rootfs && tar xzf rootfs.tar.gz -C rootfs
+          ls rootfs
+          du -sh rootfs
+
+      - name: Prepare init script and rootfs
+        run: |
+          set -e
+          R="$RUNNER_TEMP/rootfs"
+          # init: монтируем псевдо-ФС, задаём root, запускаем shell
+          cat > "$R/init" <<'INIT'
+          #!/bin/sh
+          # Минимальный init для Linux-порта на Redmi Note 4X (mt6797/nikel)
+          export PATH=/bin:/sbin:/usr/bin:/usr/sbin
+          export HOME=/root
+          export TERM=linux
+
+          mount -t proc     proc     /proc
+          mount -t sysfs    sysfs    /sys
+          mount -t devtmpfs devtmpfs /dev 2>/dev/null || mount -t tmpfs tmpfs /dev
+          mkdir -p /dev/pts /dev/shm /tmp /root /mnt/sd
+          mount -t devpts devpts /dev/pts 2>/dev/null
+          mount -t tmpfs  tmpfs  /dev/shm 2>/dev/null
+          mount -t tmpfs  tmpfs  /tmp     2>/dev/null
+
+          echo "=========================================="
+          echo " Linux запущен на Redmi Note 4X (mt6797/nikel)"
+          echo " Ядро: $(uname -a)"
+          echo "=========================================="
+
+          # сеть: ждём eth0/wlan0, если есть
+          ip link set lo up 2>/dev/null
+          for i in $(seq 1 10); do
+            for n in eth0 wlan0 usb0; do
+              ip link set $n up 2>/dev/null
+            done
+            sleep 1
+          done
+          udhcpc -i eth0 -t 5 -n 2>/dev/null || true
+
+          # подсказка по разделам
+          echo "--- разделы:"
+          cat /proc/partitions 2>/dev/null | head -20
+          echo "--- /sys/class/block:"
+          ls /sys/class/block 2>/dev/null
+
+          exec setsid /bin/sh -c 'while true; do /bin/sh -i; sleep 1; done'
+          INIT
+          chmod +x "$R/init"
+          rm -f "$R/etc/resolv.conf" 2>/dev/null || true
+          echo "nameserver 8.8.8.8" > "$R/etc/resolv.conf"
+
+      - name: Pack initramfs (cpio.gz)
+        run: |
+          set -e
+          cd "$RUNNER_TEMP/rootfs"
+          find . | cpio -o -H newc 2>/dev/null | gzip -9 > "$RUNNER_TEMP/initramfs.cpio.gz"
+          ls -la "$RUNNER_TEMP/initramfs.cpio.gz"
+          # проверка: gzip-сигнатура и наличие init
+          gzip -t "$RUNNER_TEMP/initramfs.cpio.gz" && echo "gzip OK"
+          zcat "$RUNNER_TEMP/initramfs.cpio.gz" | cpio -t 2>/dev/null | grep -m3 "^\./init$" && echo "init найден"
+
+      - name: Upload initramfs
+        uses: actions/upload-artifact@v4
+        with:
+          name: nikel-initramfs
+          path: |
+            ${{ runner.temp }}/initramfs.cpio.gz
+            ${{ runner.temp }}/rootfs.tar.gz

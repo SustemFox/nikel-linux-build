@@ -56,12 +56,14 @@ jobs:
           grep -n "mt_cpufreq.h" drivers/cpufreq/cpufreq.c
           grep -n "mt-plat/sync_write.h" drivers/misc/mediatek/base/power/mt6797/mt_eem2.h
 
-      - name: Fix same-dir include paths
+      - name: Fix include paths (vendor headers)
         run: |
           cd kernel
-          bash ../scripts/fix-same-dir-includes.sh .
+          python3 ../scripts/fix-include-paths.py .
           echo "--- проверка:"
           grep -n "mt_clkbuf_ctl.h" drivers/misc/mediatek/base/power/mt6797/mt_clkbuf_ctl.c
+          grep -n "mt_gpufreq.h" drivers/misc/mediatek/include/mt-plat/mt6797/include/mach/mt_thermal.h
+          grep -n "mt_sd.h" drivers/misc/mediatek/include/mt-plat/sd_misc.h
 
       - name: Config
         run: |
@@ -72,9 +74,20 @@ jobs:
           make nikel_defconfig
           scripts/config --file .config --set-str CONFIG_CUSTOM_KERNEL_LCM "${{ github.event.inputs.lcm }}"
           scripts/config --file .config --set-str CONFIG_LOCALVERSION "-nikel-linux"
-          scripts/config --file .config --disable BLK_DEV_INITRD
+          # Linux-рут: нужен initramfs, devtmpfs, proc и sysfs
+          scripts/config --file .config --enable BLK_DEV_INITRD
+          scripts/config --file .config --enable DEVTMPFS
+          scripts/config --file .config --enable DEVTMPFS_MOUNT
+          scripts/config --file .config --enable PROC_FS
+          scripts/config --file .config --enable SYSFS
+          scripts/config --file .config --enable TMPFS
+          scripts/config --file .config --enable RAMFS
+          scripts/config --file .config --enable FB
+          scripts/config --file .config --enable VT
+          scripts/config --file .config --enable UNIX98_PTYS
+          scripts/config --file .config --enable BINFMT_ELF
           make olddefconfig
-          grep -E "CUSTOM_KERNEL_LCM|APPENDED_DTB|BLK_DEV_INITRD" .config || true
+          grep -E "CUSTOM_KERNEL_LCM|APPENDED_DTB|BLK_DEV_INITRD|DEVTMPFS|PROC_FS|SYSFS" .config || true
 
       - name: Build
         run: |
