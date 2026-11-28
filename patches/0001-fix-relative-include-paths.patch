@@ -1,0 +1,36 @@
+--- a/drivers/cpufreq/cpufreq.c
++++ b/drivers/cpufreq/cpufreq.c
+@@ -31,7 +31,7 @@
+ #include <trace/events/power.h>
+ 
+ #ifdef CONFIG_ARCH_MT6797
+-#include <../misc/mediatek/base/power/mt6797/mt_cpufreq.h>
++#include "../misc/mediatek/base/power/mt6797/mt_cpufreq.h"
+ #endif
+ 
+ /**
+--- a/drivers/cpufreq/cpufreq_interactive.c
++++ b/drivers/cpufreq/cpufreq_interactive.c
+@@ -36,7 +36,7 @@
+ #endif
+ 
+ #ifdef CONFIG_ARCH_MT6797
+-#include <../misc/mediatek/base/power/mt6797/mt_cpufreq.h>
++#include "../misc/mediatek/base/power/mt6797/mt_cpufreq.h"
+ #endif
+ 
+ #if (defined CONFIG_ARCH_MT6755) || (defined CONFIG_ARCH_MT6797)
+--- a/drivers/misc/mediatek/base/power/mt6797/mt_eem2.h
++++ b/drivers/misc/mediatek/base/power/mt6797/mt_eem2.h
+@@ -17,9 +17,9 @@
+ 
+ 
+ #include <linux/kernel.h>
+-#include <../../../include/mt-plat/sync_write.h>
++#include "../../../include/mt-plat/sync_write.h"
+ /*#include <../../../include/mt-plat/mt_typedefs.h>*/
+-#include <../../../include/mt-plat/mt6797/include/mach/mt_secure_api.h>
++#include "../../../include/mt-plat/mt6797/include/mach/mt_secure_api.h"
+ /* #include <mach/sync_write.h> */
+ /* #include "mach/mt_reg_base.h" */
+ /* #include "mach/mt_typedefs.h"*/
