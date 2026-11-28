@@ -56,14 +56,13 @@ jobs:
           grep -n "mt_cpufreq.h" drivers/cpufreq/cpufreq.c
           grep -n "mt-plat/sync_write.h" drivers/misc/mediatek/base/power/mt6797/mt_eem2.h
 
-      - name: Fix include paths (vendor headers)
+      - name: Add missing include dirs (-I)
         run: |
           cd kernel
-          python3 ../scripts/fix-include-paths.py .
-          echo "--- проверка:"
-          grep -n "mt_clkbuf_ctl.h" drivers/misc/mediatek/base/power/mt6797/mt_clkbuf_ctl.c
-          grep -n "mt_gpufreq.h" drivers/misc/mediatek/include/mt-plat/mt6797/include/mach/mt_thermal.h
-          grep -n "mt_sd.h" drivers/misc/mediatek/include/mt-plat/sd_misc.h
+          python3 ../scripts/fix-include-dirs.py .
+          echo "--- проверка (должны быть -I):"
+          grep -n "ccflags" drivers/misc/mediatek/base/power/mt6797/Makefile | tail -3
+          grep -n "ccflags" drivers/mmc/host/mediatek/mt6797/Makefile | tail -3
 
       - name: Disable -Werror in vendor Makefiles
         run: |
