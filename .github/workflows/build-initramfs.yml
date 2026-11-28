@@ -36,8 +36,21 @@ jobs:
 
           mount -t proc     proc     /proc
           mount -t sysfs    sysfs    /sys
-          mount -t devtmpfs devtmpfs /dev 2>/dev/null || mount -t tmpfs tmpfs /dev
-          mkdir -p /dev/pts /dev/shm /tmp /root /mnt/sd
+
+          # devtmpfs может быть не собран в ядре - тогда /dev делаем tmpfs
+          if ! mount -t devtmpfs devtmpfs /dev 2>/dev/null; then
+            mount -t tmpfs tmpfs /dev 2>/dev/null
+            mkdir -p /dev/pts /dev/shm
+            # базовые узлы, без них shell не работает
+            mknod -m 622 /dev/null    c 1 3  2>/dev/null
+            mknod -m 666 /dev/zero    c 1 5  2>/dev/null
+            mknod -m 666 /dev/full    c 1 7  2>/dev/null
+            mknod -m 666 /dev/random  c 1 8  2>/dev/null
+            mknod -m 666 /dev/urandom c 1 9  2>/dev/null
+            mknod -m 600 /dev/console c 5 1  2>/dev/null
+            mknod -m 600 /dev/tty     c 5 0  2>/dev/null
+          fi
+          mkdir -p /dev/pts /dev/shm /tmp /root /mnt/sd /run
           mount -t devpts devpts /dev/pts 2>/dev/null
           mount -t tmpfs  tmpfs  /dev/shm 2>/dev/null
           mount -t tmpfs  tmpfs  /tmp     2>/dev/null
