@@ -108,6 +108,11 @@ step "6/6 result"
 if [ "$rc" -eq 0 ] && [ -f out/arch/arm64/boot/Image.gz-dtb ]; then
     cp out/arch/arm64/boot/Image.gz-dtb "$OUT/"
     ls -l "$OUT/Image.gz-dtb"
+    if [ -n "${INSTALL_MOD_PATH:-}" ]; then
+        mkdir -p "$INSTALL_MOD_PATH"
+        make O=out INSTALL_MOD_STRIP=1 INSTALL_MOD_PATH="$(realpath "$INSTALL_MOD_PATH")" modules_install >/dev/null
+        find "$INSTALL_MOD_PATH" -name '*.ko' | sed 's/^/  module: /'
+    fi
     echo "BUILD OK"
 else
     echo "BUILD FAILED (make rc=$rc), see $OUT/build.log"; exit 1

@@ -1,0 +1,36 @@
+# Xiaomi Redmi Note 4/4X MTK (nikel, MT6797) - Ubuntu Touch on Halium 9 (GSI port).
+# Modelled on UBports SHIFT6m (gitlab.com/ubports/porting/community-ports/android9/shift6m/shift-shift6m, master 2311722e).
+deviceinfo_name="Redmi Note 4 (MTK)"
+deviceinfo_manufacturer="Xiaomi"
+deviceinfo_codename="nikel"
+deviceinfo_arch="aarch64"
+# Kernel is NOT built by halium-generic-adaptation-build-tools: it is assembled by
+# scripts/build-halium-kernel.sh (UBports kernel-shift-mt6797 halium-9.0 + burnutec nikel overlay
+# + config/halium-nikel.fragment) and handed to ut/build-ut.sh as Image.gz-dtb.
+deviceinfo_kernel_source="https://gitlab.com/ubports/porting/community-ports/android9/shift6m/kernel-shift-mt6797"
+deviceinfo_kernel_source_branch="halium-9.0"
+deviceinfo_kernel_defconfig="nikel_defconfig"
+deviceinfo_kernel_image_name="Image.gz-dtb"
+deviceinfo_kernel_clang_compile="false"
+# Stock nikel boot/img_info: bootopt=64S3,32N2,64N2.
+# Rootfs as /data/ubuntu.img (default): no systempart needed.
+# Rootfs flashed into the 'system' partition: add systempart=/dev/disk/by-partlabel/system (not verified on nikel).
+deviceinfo_kernel_cmdline="bootopt=64S3,32N2,64N2"
+deviceinfo_flash_offset_base="0x40078000"
+deviceinfo_flash_offset_kernel="0x00008000"
+deviceinfo_flash_offset_ramdisk="0x04f88000"
+deviceinfo_flash_offset_second="0x00e88000"
+deviceinfo_flash_offset_tags="0x03f88000"
+deviceinfo_flash_pagesize="2048"
+deviceinfo_bootimg_qcdt="false"
+deviceinfo_bootimg_header_version="0"
+deviceinfo_bootimg_os_version="9"
+deviceinfo_bootimg_os_patch_level="2025-10-01"
+# nikel 'system' = 3 GiB (BOARD_SYSTEMIMAGE_PARTITION_SIZE in RM4-Nikel cm-13.0, CoreXGT lineage-14.1,
+# end222 TWRP trees; not cross-checked with the scatter). UT 24.04 rootfs + Halium GSI likely does not fit,
+# so CI builds ubuntu.img with UT_IMAGE_SIZE (default 4096M) for /data/ubuntu.img.
+deviceinfo_system_partition_size="3221225472"
+deviceinfo_halium_version="9"
+deviceinfo_ubuntu_touch_release="24.04-2.x"
+# nikel: no vendor partition, no boot2/boot3. boot.img goes into 'recovery' (16 MiB), Android/TWRP stay in 'boot'.
+deviceinfo_recovery_partition_size_bytes="16777216"

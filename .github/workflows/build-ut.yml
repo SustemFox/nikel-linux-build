@@ -1,0 +1,75 @@
+name: build-ut-nikel
+# Ubuntu Touch (Halium 9 GSI port) for nikel, SHIFT6m-style:
+# kernel (scripts/build-halium-kernel.sh) -> ut/build-ut.sh (halium-generic-adaptation-build-tools:
+# make-bootimage, build-tarball-mainline, prepare-fake-ota, system-image-from-ota).
+on:
+  workflow_dispatch:
+    inputs:
+      ut_release:
+        description: "UT rootfs: 24.04-2.x | 24.04-1.x | focal"
+        default: "24.04-2.x"
+      image_size:
+        description: "ubuntu.img size (nikel system partition = 3221225472; default 4096M for /data/ubuntu.img)"
+        default: "4096M"
+  push:
+    branches: [ut-nikel]
+    paths: ["ut/**", ".github/workflows/build-ut.yml", "scripts/build-halium-kernel.sh", "config/**", "patches/**"]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache /usr/local/share/boost /usr/share/swift
+          df -h /
+
+      - name: Install deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            bc bison flex libssl-dev python3 make git curl wget xz-utils cpio kmod fakeroot \
+            android-sdk-libsparse-utils e2fsprogs zstd jq
+
+      - name: Build kernel
+        env:
+          LOCALVERSION: -nikel-halium
+          JOBS: 4
+          INSTALL_MOD_PATH: ${{ github.workspace }}/work/modules
+        run: bash scripts/build-halium-kernel.sh
+
+      - name: Build boot.img + ubuntu.img
+        env:
+          KERNEL: work/out/Image.gz-dtb
+          MODULES: ${{ github.workspace }}/work/modules
+          UT_RELEASE: ${{ github.event.inputs.ut_release || '24.04-2.x' }}
+          UT_IMAGE_SIZE: ${{ github.event.inputs.image_size || '4096M' }}
+        run: |
+          rm -rf work/kernel work/toolchain work/overlay
+          df -h /
+          bash ut/build-ut.sh out
+
+      - name: Upload boot
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nikel-ut-boot-${{ github.run_number }}
+          path: |
+            out/boot.img
+            out/device_nikel.tar.xz
+            work/out/Image.gz-dtb
+            work/out/config
+            work/out/build.log
+          if-no-files-found: warn
+
+      - name: Upload ubuntu.img.zst
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nikel-ut-rootfs-${{ github.run_number }}
+          path: out/ubuntu.img.zst
+          compression-level: 0
