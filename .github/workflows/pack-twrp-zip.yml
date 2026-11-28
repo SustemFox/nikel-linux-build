@@ -1,0 +1,43 @@
+name: pack-twrp-zip
+# Packs a TWRP-flashable zip (boot.img -> boot, ubuntu.img -> /data/ubuntu.img)
+# from the artifacts of a finished build-ut run, and publishes it as a GitHub Release.
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: "build-ut run id to take boot.img and ubuntu.img.zst from"
+        required: true
+permissions:
+  contents: write
+  actions: read
+jobs:
+  pack:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Free disk space
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL; df -h /
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: ${{ github.event.inputs.run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: art
+      - name: Pack zip
+        run: |
+          set -e
+          sudo apt-get install -y zstd pigz zip >/dev/null
+          BOOT=$(find art -name boot.img | head -1); ROOT=$(find art -name ubuntu.img.zst | head -1)
+          ls -l "$BOOT" "$ROOT"
+          mkdir -p z && cp -r ut/twrp-zip/. z/ && cp "$BOOT" z/boot.img
+          zstd -dc "$ROOT" | pigz -6 > z/ubuntu.img.gz
+          ls -l z
+          cd z && zip -0 -r ../ut-nikel-twrp-${{ github.event.inputs.run_id }}.zip META-INF boot.img ubuntu.img.gz
+          cd .. && ls -l ut-nikel-twrp-*.zip && sha256sum ut-nikel-twrp-*.zip > SHA256SUMS
+      - name: Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG=ut-nikel-${{ github.event.inputs.run_id }}
+          gh release create "$TAG" ut-nikel-twrp-*.zip SHA256SUMS --target ${{ github.sha }} \
+            --prerelease --title "Ubuntu Touch nikel (test, run ${{ github.event.inputs.run_id }})" \
+            --notes "Не проверено на телефоне. Без vendor: максимум загрузка и SSH по USB. Прошивать в TWRP; zip сам делает бэкап boot в /sdcard/ut-nikel-boot-backup.img."
