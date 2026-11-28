@@ -107,10 +107,24 @@ for path in targets:
         if any(os.path.isfile(os.path.join(d, name)) for d in STD_DIRS):
             continue
         cands = index.get(name, [])
-        if len(cands) != 1:
-            if len(cands) > 1:
-                ambiguous.add(name)
+        if not cands:
             continue
+        if len(cands) > 1:
+            # несколько одноимённых заголовков: берём тот, чей путь ближе
+            # к каталогу включающего файла (общий префикс), при равенстве -
+            # с более коротким относительным путём
+            fparts = norm(os.path.dirname(path)).split(os.sep)
+            def score(c):
+                cparts = os.path.dirname(c).split(os.sep)
+                common = 0
+                for a, b in zip(fparts, cparts):
+                    if a != b:
+                        break
+                    common += 1
+                rel = len(cparts) - common
+                return (-common, rel, len(c))
+            cands = sorted(cands, key=score)
+            ambiguous.add("%s (%d кандидата)" % (name, len(cands)))
         new = '"%s"' % relquote(path, cands[0])
         for old in ("#include <%s>" % name, '#include "%s"' % name):
             if old in out:
