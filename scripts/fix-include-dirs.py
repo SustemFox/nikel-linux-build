@@ -233,11 +233,25 @@ for d, names in sorted(bad.items()):
         existing.add(cand)
     if not add:
         continue
+    # Вставляем ПОСЛЕ конца последнего логического ccflags-выражения.
+    # Если вставить сразу после строки "ccflags-y += \\" - разорвётся
+    # продолжение и make скажет "recipe commences before first target".
+    raw_lines = txt.splitlines()
+    insert_after = 0
+    i = 0
+    while i < len(raw_lines):
+        if "ccflags" in raw_lines[i]:
+            j = i
+            while raw_lines[j].rstrip().endswith("\\") and j + 1 < len(raw_lines):
+                j += 1
+            insert_after = j + 1
+        i += 1
     lines = "ccflags-y += " + " \\\n             ".join("-I$(srctree)/" + c for c in add) + "\n"
-    m = list(re.finditer(r'^.*ccflags.*$', txt, re.M))
-    pos = m[-1].end() if m else len(txt)
+    head = "\n".join(raw_lines[:insert_after])
+    tail = "\n".join(raw_lines[insert_after:])
+    out = head + "\n" + lines + tail + ("\n" if txt.endswith("\n") else "")
     with open(mk, "w", errors="replace") as f:
-        f.write(txt[:pos] + "\n" + lines + txt[pos:])
+        f.write(out)
     changed_mk += 1
     added += len(add)
     print("  %s: +%d -I" % (d, len(add)))
