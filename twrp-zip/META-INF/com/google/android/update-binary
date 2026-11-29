@@ -87,6 +87,7 @@ fi
 # The bootonly zip is kernel-only and carries no files/, so patching is
 # optional: if the payload is absent we just flash boot.img and stop.
 unzip -o "$ZIP" files/usbnet.sh files/nikel-usbnet.service files/95-nikel.ini \
+      files/earlylog.sh files/nikel-earlylog.service \
       -d $TMP >/dev/null 2>&1
 if [ ! -f $TMP/files/usbnet.sh ]; then
   ui "в zip нет files/ - только ядро, rootfs не патчу"
@@ -115,6 +116,19 @@ chmod 644 "$R/etc/systemd/system/nikel-usbnet.service"
 mkdir -p "$R/etc/systemd/system/multi-user.target.wants"
 ln -sf ../nikel-usbnet.service \
       "$R/etc/systemd/system/multi-user.target.wants/nikel-usbnet.service"
+
+# 2b. early dmesg snapshot - pstore only keeps ~64 KB of the boot TAIL, and the
+#     USB controller probe happens in the first seconds, so the ring buffer must
+#     be written to a file while the rootfs is alive
+if [ -f $TMP/files/earlylog.sh ]; then
+    cp $TMP/files/earlylog.sh "$R/usr/libexec/nikel/earlylog.sh"
+    chmod 755 "$R/usr/libexec/nikel/earlylog.sh"
+    cp $TMP/files/nikel-earlylog.service "$R/etc/systemd/system/nikel-earlylog.service"
+    chmod 644 "$R/etc/systemd/system/nikel-earlylog.service"
+    mkdir -p "$R/etc/systemd/system/sysinit.target.wants"
+    ln -sf ../nikel-earlylog.service \
+          "$R/etc/systemd/system/sysinit.target.wants/nikel-earlylog.service"
+fi
 
 # 3. usb-moded: developer_mode (rndis + IP + udhcpd + sshd) instead of failing mtp
 cp $TMP/files/95-nikel.ini "$R/etc/usb-moded/95-nikel.ini"
@@ -147,7 +161,9 @@ fi
 # sanity check before unmounting: the patches must actually be on disk
 for f in "$R/usr/libexec/nikel/usbnet.sh" \
          "$R/etc/systemd/system/nikel-usbnet.service" \
-         "$R/etc/usb-moded/95-nikel.ini"; do
+         "$R/etc/usb-moded/95-nikel.ini" \
+         "$R/usr/libexec/nikel/earlylog.sh" \
+         "$R/etc/systemd/system/nikel-earlylog.service"; do
     [ -f "$f" ] || { umount "$R" 2>/dev/null; die "не записался $f"; }
 done
 grep -q '^phablet:' "$R/etc/passwd" || { umount "$R" 2>/dev/null; die "phablet не добавлен в passwd"; }

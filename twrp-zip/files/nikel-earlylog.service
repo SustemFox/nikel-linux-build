@@ -1,0 +1,19 @@
+[Unit]
+Description=nikel: snapshot early dmesg to /var/log (screenless debugging)
+# Run as soon as the rootfs is writable and before our USB supervisor, so the
+# USB controller probe from the first seconds is on disk even if the rest of
+# the boot goes wrong.
+DefaultDependencies=no
+After=local-fs.target systemd-remount-fs.service
+Before=nikel-usbnet.service
+ConditionPathExists=/var/log
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/nikel/earlylog.sh
+RemainAfterExit=yes
+StandardOutput=null
+StandardError=null
+
+[Install]
+WantedBy=sysinit.target
