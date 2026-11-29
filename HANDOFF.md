@@ -23,6 +23,25 @@
 
 ---
 
+## 0. Рабочий релиз
+
+**`ut-nikel-46264188490-r14`** — это то, что сейчас работает на телефоне.
+
+```
+ut-nikel-bootonly-46264188490.zip   14271197 байт
+boot.img md5: 682F1F6125A5479E2891FC359D6EFD8B
+ядро: Linux version 3.18.60-nikel-halium-... Sun Nov 29 12:55:49 UTC 2026
+```
+
+Внутри: `USB_XHCI_MTK=y`, `USB_MTK_DUALMODE=y`, патч mtu3d, патч bq24296.
+Этот же zip содержит правки rootfs (phablet, developer_mode, usbnet, earlylog).
+
+Что **не** входит и лежит только на телефоне / локально:
+- `/data/ubuntu.img` с уже применёнными патчами
+- `/var/lib/lxc/android/vendor/` (420 библиотек, собран `mkvendor.sh`)
+- пропатченный `libpqservice.so` (`patch_libpqservice.py`)
+- приватный SSH-ключ (публичная часть — в разделе 1)
+- бэкап стокового boot: `/sdcard/ut-nikel-boot-backup.img`
 ## 1. Как подключиться прямо сейчас
 
 ```bash
