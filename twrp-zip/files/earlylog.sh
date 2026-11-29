@@ -1,16 +1,14 @@
 #!/bin/sh
-# nikel screenless test: snapshot the kernel log early, into a file.
+# nikel screenless test: snapshot the kernel ring buffer to a persistent file.
 #
-# Why: /sys/fs/pstore/console-ramoops is only ~64 KB and holds the TAIL of the
-# last boot. On the failed boot the earliest entry was already at t=8.3 s, so
-# the USB controller probe (which runs in the first seconds) was never captured.
-# This unit runs as early as the rootfs is writable and dumps the full ring
-# buffer to /var/log/nikel-dmesg-early.log, which survives because it lives on
-# /data/ubuntu.img.
+# Why: /sys/fs/pstore/console-ramoops keeps only ~64 KB of the boot TAIL, and
+# /var/log is a tmpfs that is wiped on reboot. The USB and GPU controller probes
+# happen in the first seconds, so both are lost unless copied out while the
+# system is alive. This writes to /home/phablet, which lives on /data.
 #
-# Deliberately does NOT clear the ring (no `dmesg -c`): pstore must keep working.
+# Does NOT clear the ring (no `dmesg -c`), so pstore keeps working.
 
-OUT=/var/log/nikel-dmesg-early.log
+OUT=/home/phablet/nikel-dmesg-early.log
 
 {
     echo "=== nikel early log $(date -u 2>/dev/null) ==="
@@ -28,6 +26,16 @@ OUT=/var/log/nikel-dmesg-early.log
     echo
     echo "--- /sys/class/net ---"
     ls /sys/class/net 2>/dev/null
+    echo
+    echo "--- GPU ---"
+    cat /proc/mali/utilization 2>/dev/null || echo "(no /proc/mali)"
+    ls -l /dev/mali0 2>/dev/null
+    echo
+    echo "--- framebuffer ---"
+    cat /sys/class/graphics/fb0/virtual_size 2>/dev/null
+    cat /sys/class/leds/lcd-backlight/brightness 2>/dev/null
 } > "$OUT" 2>&1
 
+chown 32011:32011 "$OUT" 2>/dev/null
+chmod 644 "$OUT" 2>/dev/null
 exit 0

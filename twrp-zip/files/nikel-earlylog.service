@@ -1,12 +1,15 @@
 [Unit]
-Description=nikel: snapshot early dmesg to /var/log (screenless debugging)
-# Run as soon as the rootfs is writable and before our USB supervisor, so the
-# USB controller probe from the first seconds is on disk even if the rest of
-# the boot goes wrong.
+Description=nikel: snapshot early dmesg to a file on /home (screenless debugging)
+# Run as early as possible and before the USB supervisor, so the USB and GPU
+# controller probes from the first seconds end up on disk. pstore only keeps
+# the tail of the boot (~64 KB), which is why this exists.
 DefaultDependencies=no
 After=local-fs.target systemd-remount-fs.service
 Before=nikel-usbnet.service
-ConditionPathExists=/var/log
+# /var/log is a tmpfs on this port and loses everything on reboot, so write to
+# the real persistent home instead. No ConditionPathExists: that check silently
+# skipped the unit when /var/log was not up yet.
+ConditionPathExists=/home
 
 [Service]
 Type=oneshot
