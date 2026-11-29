@@ -1,3 +1,12 @@
+> **Текущее состояние проекта → [HANDOFF.md](HANDOFF.md)**
+>
+> Кратко (2026-11-29, проверено на устройстве):
+> - Ubuntu Touch (Halium 9) **загружается и работает**
+> - **SSH по USB-кабелю работает**: `ssh phablet@10.15.19.82` (RNDIS, ПК получает 10.15.19.100/24)
+> - Дисплей работает: `/dev/fb0` 1080x1920x3, подсветка управляется
+> - **UI заблокирован**: драйвер Mali не находит клок `clk_mfg` в DT и вешает ядро
+>   при обращении к `/dev/mali0`. Подробности: [docs/ui-blocker.md](docs/ui-blocker.md)
+> - USB-сеть: [docs/usb-networking.md](docs/usb-networking.md)
 # nikel-linux-build
 
 Сборка Linux для Redmi Note 4X (Xiaomi nikel, MediaTek MT6797 / Helio X20).
