@@ -1,0 +1,14 @@
+[Unit]
+Description=nikel test: USB RNDIS + SSH without screen
+After=lxc@android.service
+Wants=ssh.service
+
+[Service]
+Type=oneshot
+ExecStartPre=/bin/sleep 15
+ExecStartPre=-/bin/sh -c 'grep -q "^phablet:[!*]" /etc/shadow && echo phablet:phablet | chpasswd'
+ExecStart=/usr/libexec/nikel/usbnet.sh
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

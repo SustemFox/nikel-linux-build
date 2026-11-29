@@ -112,3 +112,8 @@ CONFIG_MTK_COMBO_BT_HCI=m
 # CONFIG_BT_HCIBTUSB is not set
 # CONFIG_BT_HCIBTSDIO is not set
 # CONFIG_BT_HCIUART is not set
+
+# USB networking for SSH (first boot test showed only mass storage "File-CD Gadget", no f_rndis built)
+CONFIG_USB_CONFIGFS_RNDIS=y
+CONFIG_USB_CONFIGFS_ECM=y
+CONFIG_USB_CONFIGFS_UEVENT=y
