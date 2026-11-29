@@ -27,7 +27,7 @@ mountpoint -q /data 2>/dev/null || grep -q " /data " /proc/mounts || die "не �
 # space check: need ~4.3 GB
 FREE_KB=$(df -k /data | tail -1 | awk '{print $(NF-2)}' | tr -dc 0-9); FREE_KB=${FREE_KB:-0}
 ui "Свободно в /data: $((FREE_KB/1024)) МБ"
-[ "$FREE_KB" -gt 4500000 ] || [ -s /data/ubuntu.img ] || die "нужно минимум 4,4 ГБ свободного места в /data"
+[ "$FREE_KB" -gt 6000000 ] || [ -s /data/ubuntu.img ] || die "нужно минимум 6 ГБ свободного места в /data"
 
 TMP=/tmp/ut-nikel; rm -rf $TMP; mkdir -p $TMP
 cd $TMP || die "нет /tmp"
@@ -47,7 +47,12 @@ else
   unzip -l "$ZIP" | grep -q ubuntu.img.gz || die "в zip нет ubuntu.img.gz и /data/ubuntu.img не готов (есть ${HAVE} байт, нужно ${WANT:-?})"
   ui "Распаковка ubuntu.img (несколько минут)..."
   rm -f /data/ubuntu.img
-  unzip -p "$ZIP" ubuntu.img.gz | gunzip -c > /data/ubuntu.img || die "распаковка ubuntu.img не удалась"
+  # no streaming: TWRP busybox unzip -p is unreliable on a 1+ GB entry
+  rm -rf /data/ut-nikel-tmp; mkdir -p /data/ut-nikel-tmp
+  unzip -o "$ZIP" ubuntu.img.gz -d /data/ut-nikel-tmp >/dev/null 2>&1 || die "unzip ubuntu.img.gz не удался"
+  GZ=$(fsize /data/ut-nikel-tmp/ubuntu.img.gz); ui "ubuntu.img.gz: $((${GZ:-0}/1048576)) МБ, распаковываю..."
+  gunzip -c /data/ut-nikel-tmp/ubuntu.img.gz > /data/ubuntu.img || { rm -rf /data/ut-nikel-tmp; die "gunzip ubuntu.img не удался"; }
+  rm -rf /data/ut-nikel-tmp
   sync
   HAVE=$(fsize /data/ubuntu.img); HAVE=${HAVE:-0}
   ui "ubuntu.img: $((HAVE/1048576)) МБ"
