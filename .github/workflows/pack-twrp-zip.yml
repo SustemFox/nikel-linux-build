@@ -48,7 +48,10 @@ jobs:
           zstd -dc "$ROOT" | wc -c | tr -d ' ' > z/ubuntu.size
           zstd -dc "$ROOT" | pigz -6 > z/ubuntu.img.gz
           ls -l z
-          cd z && zip -0 -r ../ut-nikel-twrp-${{ env.RUN_ID }}.zip META-INF boot.img ubuntu.img.gz
+          # files/ carries the screenless rootfs fixes (phablet user, usb-moded
+          # developer_mode, usbnet supervisor); update-binary applies them to
+          # ubuntu.img after unpacking, so one flash is enough.
+          cd z && zip -0 -r ../ut-nikel-twrp-${{ env.RUN_ID }}.zip META-INF files boot.img ubuntu.img.gz
           zip -0 ../ut-nikel-bootonly-${{ env.RUN_ID }}.zip META-INF/com/google/android/* boot.img ubuntu.size
           cd .. && ls -l ut-nikel-*.zip && sha256sum ut-nikel-*.zip > SHA256SUMS
       - name: Release

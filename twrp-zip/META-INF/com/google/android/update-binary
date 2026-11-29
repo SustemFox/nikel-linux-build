@@ -1,64 +1,152 @@
 #!/sbin/sh
-# Ubuntu Touch (Halium 9) installer for Xiaomi Redmi Note 4/4X MTK (nikel)
-# Flashes boot.img to boot, unpacks ubuntu.img to /data/ubuntu.img.
+# Ubuntu Touch (Halium 9) for nikel - screenless bring-up installer.
+#
+# One flash does everything:
+#   1. installs /data/ubuntu.img (from ubuntu.img.gz if shipped in the zip,
+#      otherwise keeps the existing image and only patches it)
+#   2. applies the screenless fixes to that image
+#   3. flashes boot.img to the boot partition
+#
+# The rootfs fixes are idempotent, so re-flashing this zip is safe.
 OUTFD=$2
 ZIP=$3
+
 ui() { echo "ui_print $1" >&$OUTFD; echo "ui_print" >&$OUTFD; }
 die() { ui "ОШИБКА: $1"; exit 1; }
 
-ui "== Ubuntu Touch для nikel (MT6797) =="
+ui "== Ubuntu Touch nikel (MT6797), screenless =="
 
-# device check
+# ---------------------------------------------------------------- device check
 DEV="$(getprop ro.product.device) $(getprop ro.build.product) $(getprop ro.product.name)"
 echo "$DEV" | grep -qi nikel || ui "Внимание: устройство не похоже на nikel ($DEV), продолжаю"
 
-# find boot partition
+# ------------------------------------------------------------ boot partition
 BOOT=""
-for p in /dev/block/by-name/boot /dev/block/platform/*/by-name/boot /dev/block/platform/*/*/by-name/boot /dev/block/bootdevice/by-name/boot; do
+for p in /dev/block/by-name/boot \
+         /dev/block/platform/mtk-msdc.0/11230000.msdc0/by-name/boot \
+         /dev/block/platform/*/by-name/boot \
+         /dev/block/platform/*/*/by-name/boot \
+         /dev/block/bootdevice/by-name/boot; do
   [ -e "$p" ] && BOOT="$p" && break
 done
 [ -n "$BOOT" ] || die "раздел boot не найден"
 ui "boot: $BOOT"
 
-# mount data
 mount /data 2>/dev/null
 mountpoint -q /data 2>/dev/null || grep -q " /data " /proc/mounts || die "не удалось смонтировать /data"
 
-# space check: need ~4.3 GB
-FREE_KB=$(df -k /data | tail -1 | awk '{print $(NF-2)}' | tr -dc 0-9); FREE_KB=${FREE_KB:-0}
-ui "Свободно в /data: $((FREE_KB/1024)) МБ"
-[ "$FREE_KB" -gt 6000000 ] || [ -s /data/ubuntu.img ] || die "нужно минимум 6 ГБ свободного места в /data"
-
-TMP=/tmp/ut-nikel; rm -rf $TMP; mkdir -p $TMP
+TMP=/tmp/ut-nikel
+rm -rf $TMP; mkdir -p $TMP
 cd $TMP || die "нет /tmp"
 
-# backup current boot
+# ------------------------------------------------------- boot backup (always)
 BK=/sdcard/ut-nikel-boot-backup.img
 [ -d /sdcard ] || BK=/data/media/0/ut-nikel-boot-backup.img
 ui "Бэкап текущего boot -> $BK"
 dd if="$BOOT" of="$BK" bs=1048576 2>/dev/null || ui "бэкап не удался, продолжаю"
 
-fsize() { ls -l "$1" 2>/dev/null | awk '{print $5}'; }
+# ------------------------------------------------------------ rootfs unpack
+# Size is tracked with a marker file, not by stat: a 4 GiB image overflows the
+# 32-bit ls/du in TWRP and reports as 0 bytes, which is what made the old
+# installer print "ubuntu.img: 0 МБ" and refuse to continue.
 WANT=$(unzip -p "$ZIP" ubuntu.size 2>/dev/null | tr -dc 0-9)
-HAVE=$(fsize /data/ubuntu.img); HAVE=${HAVE:-0}
-if [ -n "$WANT" ] && [ "$HAVE" = "$WANT" ]; then
-  ui "ubuntu.img уже на месте ($((HAVE/1048576)) МБ), пропускаю распаковку"
+MARKER=/data/ut-nikel-image.size
+DONE=$(cat $MARKER 2>/dev/null | tr -dc 0-9)
+
+if unzip -l "$ZIP" 2>/dev/null | grep -q 'ubuntu.img.gz'; then
+  if [ -f /data/ubuntu.img ] && [ -n "$WANT" ] && [ "$DONE" = "$WANT" ]; then
+    ui "ubuntu.img уже распакован ($((WANT/1048576)) МБ), пропускаю"
+  else
+    ui "Распаковка ubuntu.img (несколько минут)..."
+    rm -f /data/ubuntu.img $MARKER
+    # extract first: TWRP's busybox unzip -p is unreliable on a 1+ GB entry
+    rm -rf /data/ut-nikel-tmp; mkdir -p /data/ut-nikel-tmp
+    unzip -o "$ZIP" ubuntu.img.gz -d /data/ut-nikel-tmp >/dev/null 2>&1 \
+      || { rm -rf /data/ut-nikel-tmp; die "unzip ubuntu.img.gz не удался"; }
+    [ -s /data/ut-nikel-tmp/ubuntu.img.gz ] || { rm -rf /data/ut-nikel-tmp; die "ubuntu.img.gz пустой"; }
+    ui "распаковываю..."
+    gunzip -c /data/ut-nikel-tmp/ubuntu.img.gz > /data/ubuntu.img \
+      || { rm -rf /data/ut-nikel-tmp; die "gunzip ubuntu.img не удался"; }
+    rm -rf /data/ut-nikel-tmp
+    sync
+    # verify the result really is an ext4 filesystem before trusting it.
+    # ext4 superblock magic 0xEF53 sits at offset 1024+0x38=1080; TWRP's busybox
+    # od has no -A/-t options, so use plain -x and take the second field.
+    MAGIC=$(dd if=/data/ubuntu.img bs=1 skip=1080 count=2 2>/dev/null | od -x | head -1 | awk '{print $2}')
+    [ "$MAGIC" = "ef53" ] || die "ubuntu.img не похож на ext4 (magic=$MAGIC)"
+    [ -z "$WANT" ] || echo "$WANT" > $MARKER
+    ui "ubuntu.img готов, ext4 подтверждён"
+  fi
 else
-  unzip -l "$ZIP" | grep -q ubuntu.img.gz || die "в zip нет ubuntu.img.gz и /data/ubuntu.img не готов (есть ${HAVE} байт, нужно ${WANT:-?})"
-  ui "Распаковка ubuntu.img (несколько минут)..."
-  rm -f /data/ubuntu.img
-  # no streaming: TWRP busybox unzip -p is unreliable on a 1+ GB entry
-  rm -rf /data/ut-nikel-tmp; mkdir -p /data/ut-nikel-tmp
-  unzip -o "$ZIP" ubuntu.img.gz -d /data/ut-nikel-tmp >/dev/null 2>&1 || die "unzip ubuntu.img.gz не удался"
-  GZ=$(fsize /data/ut-nikel-tmp/ubuntu.img.gz); ui "ubuntu.img.gz: $((${GZ:-0}/1048576)) МБ, распаковываю..."
-  gunzip -c /data/ut-nikel-tmp/ubuntu.img.gz > /data/ubuntu.img || { rm -rf /data/ut-nikel-tmp; die "gunzip ubuntu.img не удался"; }
-  rm -rf /data/ut-nikel-tmp
-  sync
-  HAVE=$(fsize /data/ubuntu.img); HAVE=${HAVE:-0}
-  ui "ubuntu.img: $((HAVE/1048576)) МБ"
-  [ -z "$WANT" ] || [ "$HAVE" = "$WANT" ] || die "ubuntu.img неполный: ${HAVE} из ${WANT} байт"
+  [ -f /data/ubuntu.img ] || die "в zip нет ubuntu.img.gz и /data/ubuntu.img отсутствует"
+  ui "rootfs не в zip - патчу существующий образ"
 fi
 
+# ------------------------------------------------------------- rootfs patches
+# exact names, no glob: busybox unzip in TWRP does not always expand patterns
+unzip -o "$ZIP" files/usbnet.sh files/nikel-usbnet.service files/95-nikel.ini \
+      -d $TMP >/dev/null 2>&1
+[ -f $TMP/files/usbnet.sh ] || die "в zip нет files/usbnet.sh"
+
+R=/tmp/ut-rootfs
+mkdir -p $R
+mount -o rw,loop /data/ubuntu.img $R 2>/dev/null || \
+  mount -t ext4 -o rw,loop /data/ubuntu.img $R 2>/dev/null
+grep -q " $R " /proc/mounts || die "не удалось смонтировать /data/ubuntu.img"
+
+# 1. usbnet supervisor
+mkdir -p "$R/usr/libexec/nikel"
+cp $TMP/files/usbnet.sh "$R/usr/libexec/nikel/usbnet.sh"
+chmod 755 "$R/usr/libexec/nikel/usbnet.sh"
+
+# 2. systemd unit + enable
+cp $TMP/files/nikel-usbnet.service "$R/etc/systemd/system/nikel-usbnet.service"
+chmod 644 "$R/etc/systemd/system/nikel-usbnet.service"
+mkdir -p "$R/etc/systemd/system/multi-user.target.wants"
+ln -sf ../nikel-usbnet.service \
+      "$R/etc/systemd/system/multi-user.target.wants/nikel-usbnet.service"
+
+# 3. usb-moded: developer_mode (rndis + IP + udhcpd + sshd) instead of failing mtp
+cp $TMP/files/95-nikel.ini "$R/etc/usb-moded/95-nikel.ini"
+chmod 644 "$R/etc/usb-moded/95-nikel.ini"
+
+# 4. phablet user - the GSI image ships /home/phablet but no passwd entry,
+#    so the service's chpasswd never ran and sshd had nobody to log in as
+HASH='$6$nikel2026$CTXnlsv0wUseIjT7t7GpB8oRfqcOqUKMrdkMCFtu6WiQzcolSU9BfaF0tFDYdcM7P1y9F6F5HbhyaZbBxvBqU1'
+grep -q '^phablet:' "$R/etc/passwd" 2>/dev/null || \
+  echo "phablet:x:32011:32011:Ubuntu Touch:/home/phablet:/bin/bash" >> "$R/etc/passwd"
+grep -q '^phablet:' "$R/etc/shadow" 2>/dev/null || \
+  echo "phablet:$HASH:20000:0:99999:7:::" >> "$R/etc/shadow"
+grep -q '^phablet:' "$R/etc/group" 2>/dev/null || {
+  echo "phablet:x:32011:" >> "$R/etc/group"
+  echo "phablet:!::" >> "$R/etc/gshadow"
+}
+chmod 644 "$R/etc/passwd" "$R/etc/group"
+chmod 640 "$R/etc/shadow" "$R/etc/gshadow"
+chown root:root "$R/etc/passwd" "$R/etc/shadow" "$R/etc/group" "$R/etc/gshadow" 2>/dev/null
+
+# 5. persistent journal, so a failed boot still leaves evidence
+mkdir -p "$R/var/log/journal"
+chmod 2755 "$R/var/log/journal"
+if [ -f "$R/etc/systemd/journald.conf" ]; then
+    sed -i 's/^#Storage=auto/Storage=persistent/' "$R/etc/systemd/journald.conf" 2>/dev/null
+    grep -q '^Storage=persistent' "$R/etc/systemd/journald.conf" || \
+      echo 'Storage=persistent' >> "$R/etc/systemd/journald.conf"
+fi
+
+# sanity check before unmounting: the patches must actually be on disk
+for f in "$R/usr/libexec/nikel/usbnet.sh" \
+         "$R/etc/systemd/system/nikel-usbnet.service" \
+         "$R/etc/usb-moded/95-nikel.ini"; do
+    [ -f "$f" ] || { umount "$R" 2>/dev/null; die "не записался $f"; }
+done
+grep -q '^phablet:' "$R/etc/passwd" || { umount "$R" 2>/dev/null; die "phablet не добавлен в passwd"; }
+
+sync
+umount "$R" 2>/dev/null || ui "ВНИМАНИЕ: образ не размонтирован"
+ui "rootfs пропатчен: phablet + developer_mode + usbnet + journal"
+
+# --------------------------------------------------------------- flash boot
 ui "Прошивка boot.img..."
 unzip -o "$ZIP" boot.img -d $TMP >/dev/null || die "нет boot.img в zip"
 dd if=$TMP/boot.img of="$BOOT" bs=1048576 || die "запись boot не удалась"
@@ -66,6 +154,7 @@ sync
 rm -rf $TMP
 
 ui "Готово. Перезагрузи в систему."
-ui "Откат: в TWRP Install -> Image -> $BK -> Boot"
-ui "Дальше: USB-сеть на ПК, ssh phablet@10.15.19.82"
+ui "Ожидается: usb0/rndis0 = 10.15.19.82, SSH порт 22 и 8022"
+ui "Логи после загрузки: /var/log/nikel-usb.log и nikel-state.log"
+ui "Откат: TWRP Install -> Image -> $BK -> Boot"
 exit 0

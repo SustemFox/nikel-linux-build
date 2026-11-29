@@ -1,0 +1,17 @@
+[Unit]
+Description=nikel screenless: USB RNDIS + SSH supervisor
+After=lxc@android.service usb-moded.service
+Wants=ssh.service
+
+[Service]
+Type=simple
+ExecStartPre=/bin/sleep 5
+ExecStartPre=-/bin/sh -c 'grep -q "^phablet:[!*]" /etc/shadow && echo phablet:phablet | chpasswd'
+ExecStart=/usr/libexec/nikel/usbnet.sh
+Restart=always
+RestartSec=5
+# keep it out of the way of normal boot
+Nice=5
+
+[Install]
+WantedBy=multi-user.target
