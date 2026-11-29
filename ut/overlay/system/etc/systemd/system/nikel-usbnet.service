@@ -5,7 +5,7 @@ Wants=ssh.service
 
 [Service]
 Type=oneshot
-ExecStartPre=/bin/sleep 15
+ExecStartPre=/bin/sleep 5
 ExecStartPre=-/bin/sh -c 'grep -q "^phablet:[!*]" /etc/shadow && echo phablet:phablet | chpasswd'
 ExecStart=/usr/libexec/nikel/usbnet.sh
 RemainAfterExit=yes
