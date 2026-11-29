@@ -1,6 +1,7 @@
-# Блокер UI: Mali вешает ядро
+# Блокер UI: Mali / EGL
 
-Состояние на 2026-11-29. **Не решено.**
+Состояние на 2026-11-29. **Не решено**, но первичная версия о причине
+опровергнута ранним логом — см. ниже.
 
 ## Симптом
 
@@ -24,38 +25,156 @@ cmdline: lcm=1-nt35596_fhd_tianma_phantom
 Проверка: заливка framebuffer красным (`0000ffff` = красный в BGRA) —
 пользователь подтвердил, что экран загорелся.
 
-## Причина
+---
 
-Драйвер Mali ищет клок с именем **`clk_mfg`**, которого нет в DT:
+## ОПРОВЕРГНУТО: питание и клоки GPU в порядке
 
-```
-Ядро:  CONFIG_MTK_GPU_SUPPORT=y
-       CONFIG_MTK_GPU_VERSION="mali midgard r20p0"
-       код kbase слинкован полностью
-       путь: drivers/misc/mediatek/gpu/gpu_mali/mali_midgard/mali-r20p0/drivers/
+Ранняя версия этого документа утверждала, что драйвер не может получить клок
+`clk_mfg` и потому не инициализируется. **Это неверно.** Ранний dmesg
+(`nikel-dmesg-early.log`, снят с устройства) показывает обратное.
 
-DTB:   mali@13040000, arm,malit860, arm,mali-midgard,
-       mediatek,mt6797-gpufreq, buck_vgpu, mtcmos-mfg, mfg52m-vcg, mfgsys
-
-НЕТ:   clk_mfg, clk_mfg_core0..3, clk_mfg_async, clk_mfg_main, clk_mfg52m_vcg
-```
-
-Драйвер печатает:
+### 1. Все семь клоков mfg получены
 
 ```
-MALI: clk_prepare_enable failed when enabling clk_mfg
-MALI: clk_prepare_enable failed when enabling clk_mfg_core0
-MALI: clk_prepare_enable failed when enabling clk_mfg_core1
-MALI: clk_prepare_enable failed when enabling clk_mfg_core2
-MALI: clk_prepare_enable failed when enabling clk_mfg_core3
-MALI: clk_prepare_enable failed when enabling clk_mfg_async
-MALI: clk_prepare_enable failed when enabling clk_mfg_main
-MALI: clk_prepare_enable failed when enabling clk_mfg52m_vcg
-Continuing without Mali clock control
+[    1.027150] mali 13040000.mali: xxxx mfg_async:ffffffc04e6a6000
+[    1.027183] mali 13040000.mali: xxxx mfg:ffffffc04e6a60c0
+[    1.027207] mali 13040000.mali: xxxx mfg_core0:ffffffc04e6a63c0
+[    1.027231] mali 13040000.mali: xxxx mfg_core1:ffffffc04e6a6300
+[    1.027255] mali 13040000.mali: xxxx mfg_core2:ffffffc04e6a6240
+[    1.027280] mali 13040000.mali: xxxx mfg_core3:ffffffc04e6a6180
+[    1.027336] mali 13040000.mali: xxxx mfg_main:ffffffc04e6a8cc0
 ```
 
-То есть драйвер **не инициализируется**, но `/dev/mali0` всё равно создан
-(`/sys/class/misc/mali0` есть). Обращение к нему блокирует ядро.
+Каждая строка — ненулевой указатель `struct clk *`, то есть `clk_get()`
+отработал для всех семи. Строк `clk_prepare_enable failed` в логе **нет
+вообще**. Клоки в DT есть и находятся по именам.
+
+### 2. Драйвер Mali успешно инициализируется
+
+```
+[    1.028470] mali 13040000.mali: GPU identified as 0x0880 r1p0 status 8
+[    1.028770] mali 13040000.mali: Protected mode not available
+[    1.030198] mali 13040000.mali: Probed as mali0
+```
+
+`Probed as mali0` — это конец `kbase_platform_early_init()` + регистрация
+misc-устройства. Драйвер поднялся. Более ранние строки
+
+```
+[    0.750669] mali 13040000.mali: Early platform initialization failed
+[    0.750709] platform 13040000.mali: Driver mali requests probe deferral
+```
+
+— это обычный `-EPROBE_DEFER` на первом проходе (gpufreq/regulator ещё не
+готовы), он разрешается к 1.03 с. Так и должно быть.
+
+### 3. `Continuing without Mali clock/regulator control` — это не ошибка
+
+```
+[    1.025875] mali 13040000.mali: Continuing without Mali regulator control
+[    1.025916] mali 13040000.mali: Continuing without Mali clock control
+```
+
+Эти две строки — **compile-time** сообщения: в `kbase` не включены
+`CONFIG_REGULATOR` / `CONFIG_COMMON_CLK`, поэтому драйвер Mali сознательно
+**не** управляет питанием и клоками сам. Это нормальная схема MediaTek:
+питанием и частотой GPU владеет отдельный драйвер `gpufreq`.
+
+### 4. Питание GPU реально есть и им управляет gpufreq
+
+nikel использует **внешний бак FAN53555/FAN53526** — тот же, что и на SHIFT:
+
+```
+[    0.275223] [dt_get_extbuck_info] fan53526_exist = 1
+[    0.712893] [FAN53555] Success to register fan53555 i2c driver.
+[    0.898048] [FAN53555] [fan53555_hw_component_detect] exist=1, Reg[0x03][7:5]=0x4
+[    0.898573] [FAN53555] [fan53555_driver_probe] g_fan53555_hw_exist=1, g_fan53555_driver_ready=1
+[    0.896127] rt5735_i2c_probe chip not match          <- RT5735 на nikel НЕТ
+```
+
+Дальше `gpufreq` забирает бак под себя и включает VGPU:
+
+```
+[    0.898591] [Power/gpufreq] @mt_gpufreq_ext_ic_init
+[    0.898616] [Power/gpufreq] @mt_gpufreq_ext_ic_init 2
+[    0.898876] [Power/gpufreq]  check VGPU_EN
+[    0.898954] [Power/gpufreq] VGPU_EN = 1
+[    0.899032] [Power/gpufreq] VGPU_SLEW = 1
+[    0.899904] [Power/gpufreq] GPU current frequency = 365000KHz
+[    0.900064] [Power/gpufreq] GPU current volt = 910mV
+[    1.012440] [Power/gpufreq] mt_gpufreq enabled by ptpod
+```
+
+То есть версия «не включается питание GPU» **не подтверждается**: бак найден,
+драйвер зарегистрирован, `VGPU_EN = 1`, DVFS встал на 365 МГц / 910 мВ.
+
+### 5. DVFS-таблица валидна
+
+```
+[    0.663205] @mt_setup_gpufreqs_table: g_cur_gpu_freq = 520000, g_cur_gpu_volt = 100000
+[    0.663228] mt_gpufreqs_power[0].gpufreq_khz = 700000 / volt = 112890
+...
+[    0.663548] mt_gpufreqs_power[6].gpufreq_khz = 238000 / volt = 85950
+```
+
+7 OPP, 238–700 МГц. `GPU frequency bounding from efuse = 2`.
+
+### Итог
+
+Клоки получены, питание подано, драйвер Mali зарегистрирован как `mali0`.
+**Блокер не в питании GPU и не в клоках.** Правки DT (путь A в прошлой версии
+этого файла) делать не нужно — они бы ничего не изменили.
+
+---
+
+## Что тогда осталось
+
+Зависание происходит **после** успешного probe, то есть в момент первого
+реального обращения userspace к драйверу. Ранний лог обрывается на 6.5 с
+(до запуска `lomiri`), поэтому точного места зависания в нём нет.
+
+Наиболее вероятные причины, в порядке убывания:
+
+1. **Несовпадение ABI блоба и ядра.** Блоб `libGLES_mali.so` — из Android
+   7.1.2 (SDK 25), ядро собрано под Halium 9. ioctl-структуры kbase между
+   r20p0 сборками отличаются; неверный размер аргумента в ioctl вешает
+   очередь ядра намертво, что совпадает с симптомом (умирает даже `/proc/misc`).
+
+2. **`status 8` в строке probe.** Поле `status` — это `GPU_STATUS` регистр.
+   Значение 8 стоит проверить: если оно означает «GPU не отвечает на
+   power-on», то питание подано, но контроллер не поднялся (нет
+   `mtcmos-mfg`/`mfgsys` power domain, которые kbase не включает сам,
+   потому что `CONFIG_COMMON_CLK` выключен — их должен включать gpufreq).
+
+3. **`libhwc2.so.1` compat-слой HWC1→HWC2.** Наш блоб — HWC1
+   (`hwc_display_contents_1`, `HWCDispatcher`). Если compat-слой зовёт
+   HWC1-функции с неверными аргументами, зависание прилетит из hwcomposer,
+   а не из Mali.
+
+## Как это проверить (следующий шаг)
+
+Нужен **полный** dmesg после попытки `eglInitialize()`, а не только ранний.
+Порядок безопасный — сначала убедиться, что драйвер жив, и только потом
+трогать `/dev/mali0`:
+
+```bash
+# 1. поднялся ли драйвер (это безопасно)
+grep -E 'mali|Probed as mali0' /home/phablet/nikel-dmesg-early.log
+
+# 2. состояние питание/клоки до теста (безопасно)
+cat /sys/kernel/debug/clk/clk_summary | grep -i mfg
+cat /sys/devices/platform/13040000.mali/power/runtime_status
+
+# 3. включить максимальный лог ядра и снять полный dmesg вокруг теста
+dmesg -n 8
+dmesg > /tmp/before.txt
+# ... один вызов eglInitialize ...
+dmesg > /tmp/after.txt
+
+# 4. если зависло - перезагрузка Power+VolUp 10 с, лог уже не снять,
+#    поэтому после шага 3 сразу:   dmesg -w > /dev/kmsg  -- или
+#    лучше rsyslog в файл на /data, чтобы пережить ребут
+```
 
 ## Критичное ограничение: Mir не умеет fbdev
 
@@ -112,41 +231,28 @@ Continuing without Mali clock control
 
 ## Пути решения
 
-### A. Починить DT — добавить клоки mfg (рекомендую)
+### A. Снять полный dmesg вокруг зависания (делать первым)
 
-Добавить в `nikel.dts` узлы клоков, которые ищет драйвер. Источник правды —
-стоковый DTB (вытащить из `boot.img` MIUI) или код драйвера:
-`drivers/misc/mediatek/gpu/gpu_mali/mali_midgard/mali-r20p0/`
-(смотреть `platform/mt6797/`, `mtk_gpu_utility.c`).
+Пока нет полного лога, любая правка — гадание. Нужно понять, виснет ли ядро
+в `kbase_ioctl` (тогда виноват ABI блоба) или в `hwcomposer`. Это разводит
+пути B и C.
 
-Клоки в железе существуют (`mtcmos-mfg`, `mfg52m-vcg`, `mfgsys` в DT есть) —
-они просто не описаны под теми именами, которые ждёт драйвер.
+### B. Если виснет в kbase ioctl — взять Mali-блоб от Android 9
 
-Критерий успеха: в раннем логе `MALI: clk_prepare_enable` без ошибок,
-и `/proc/mali/utilization` открывается **без зависания**.
-
-### B. Найти vendor от Android 9
-
-Halium 9 рассчитан на vendor SDK 28. Текущий — SDK 25 (Android 7.1.2).
-В открытых репозиториях A9 для nikel нет:
+Ядро под Halium 9, а блоб SDK 25. Нужен `libGLES_mali.so` из Android 9
+прошивки nikel (LineageOS 16, 4PDA / Telegram-каналы). В открытых
+репозиториях A9 для nikel нет:
 
 - `RM4-Nikel/android_vendor_xiaomi_nikel` — только `cm-13.0` (Android 6)
 - `AdrianoMartins/*` — `cm-14.1` (Android 7.1)
-- остальные — 6.0/7.1
 
-Нужен LineageOS 16 для nikel (4PDA / Telegram-каналы).
+### C. Если виснет в hwcomposer — проверить compat-слой
 
-### C. Проверить, что остальной стек готов
-
-Если Mali заведётся, дальше пойдёт:
-`lightdm` -> `ubuntu-touch-session` -> `lomiri` (композитор Mir) ->
-`graphics-android2` -> `libhwc2.so.1` (compat-слой HWC1->HWC2) ->
-`hwcomposer.mt6797.so` -> `libGLES_mali.so`.
-
-Хорошая новость: `libhwc2.so.1` содержит compat-слой
-(`hwc2_compat_device_new`, `hwc2_compat_display_*`), который оборачивает
-HWC1. Наш блоб — HWC1 (`hwc_display_contents_1`, `HWCDispatcher`), так что
-совместимость по API должна быть.
+`libhwc2.so.1` содержит compat-слой (`hwc2_compat_device_new`,
+`hwc2_compat_display_*`), оборачивающий HWC1. Наш блоб — HWC1
+(`hwc_display_contents_1`, `HWCDispatcher`). Проверить, что аргументы
+передаются корректно, и что `gralloc.mt6797.so` совместим с новым
+`libgrallocmapper`.
 
 ## Быстрая проверка после починки
 
@@ -169,6 +275,8 @@ systemctl status lomiri-system-compositor
 
 ## ВАЖНО: осторожность при тестах
 
-Обращение к `/dev/mali0` при неинициализированном драйвере **вешает ядро
-целиком**. Все тесты EGL запускать только после проверки, что драйвер
-поднялся. Если система зависла — перезагрузка Power+VolUp 10 с.
+Обращение к `/dev/mali0` **вешает ядро целиком**, если что-то в цепочке
+не так. Все тесты EGL запускать только после проверки, что драйвер
+поднялся, и только с уже запущенным сбором dmesg в файл на `/data`
+(`/var/log` — это tmpfs, после ребута он пуст).
+Если система зависла — перезагрузка Power+VolUp 10 с.
