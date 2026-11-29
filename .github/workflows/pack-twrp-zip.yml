@@ -51,7 +51,9 @@ jobs:
           # developer_mode, usbnet supervisor); update-binary applies them to
           # ubuntu.img after unpacking, so one flash is enough.
           cd z && zip -0 -r ../ut-nikel-twrp-${{ env.RUN_ID }}.zip META-INF files boot.img ubuntu.img.gz
-          zip -0 ../ut-nikel-bootonly-${{ env.RUN_ID }}.zip META-INF/com/google/android/* boot.img ubuntu.size
+          # files/ = screenless rootfs fixes; the bootonly zip applies them too,
+          # so a 13 MB flash is enough on a phone that already has a rootfs.
+          zip -0 ../ut-nikel-bootonly-${{ env.RUN_ID }}.zip META-INF/com/google/android/* files boot.img ubuntu.size
           cd .. && ls -l ut-nikel-*.zip && sha256sum ut-nikel-*.zip > SHA256SUMS
       - name: Release
         env:

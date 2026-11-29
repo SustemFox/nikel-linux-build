@@ -83,10 +83,20 @@ else
 fi
 
 # ------------------------------------------------------------- rootfs patches
-# exact names, no glob: busybox unzip in TWRP does not always expand patterns
+# exact names, no glob: busybox unzip in TWRP does not always expand patterns.
+# The bootonly zip is kernel-only and carries no files/, so patching is
+# optional: if the payload is absent we just flash boot.img and stop.
 unzip -o "$ZIP" files/usbnet.sh files/nikel-usbnet.service files/95-nikel.ini \
       -d $TMP >/dev/null 2>&1
-[ -f $TMP/files/usbnet.sh ] || die "в zip нет files/usbnet.sh"
+if [ ! -f $TMP/files/usbnet.sh ]; then
+  ui "в zip нет files/ - только ядро, rootfs не патчу"
+  ui "Прошивка boot.img..."
+  unzip -o "$ZIP" boot.img -d $TMP >/dev/null || die "нет boot.img в zip"
+  dd if=$TMP/boot.img of="$BOOT" bs=1048576 || die "запись boot не удалась"
+  sync; rm -rf $TMP
+  ui "Готово (ядро). Перезагрузи в систему."
+  exit 0
+fi
 
 R=/tmp/ut-rootfs
 mkdir -p $R
