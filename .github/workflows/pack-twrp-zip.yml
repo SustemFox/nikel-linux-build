@@ -7,9 +7,8 @@ on:
       run_id:
         description: "build-ut run id to take boot.img and ubuntu.img.zst from"
         required: true
-  push:
-    branches: [ut-nikel]
-    paths: [".github/workflows/pack-twrp-zip.yml", "twrp-zip/**"]
+# No push trigger on purpose: run_id can only come from a manual dispatch, so a
+# push-triggered run would always stop at the Require run_id guard.
 env:
   # No hardcoded fallback. The old '|| 46183628379' made every push-triggered
   # run pack the artifacts of build-ut-nikel run #1 (the first, pre-RNDIS build),
