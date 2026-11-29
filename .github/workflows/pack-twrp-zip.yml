@@ -34,15 +34,17 @@ jobs:
           BOOT=$(find art -name boot.img | head -1); ROOT=$(find art -name ubuntu.img.zst | head -1)
           ls -l "$BOOT" "$ROOT"
           mkdir -p z && cp -r twrp-zip/. z/ && cp "$BOOT" z/boot.img
+          zstd -dc "$ROOT" | wc -c | tr -d ' ' > z/ubuntu.size
           zstd -dc "$ROOT" | pigz -6 > z/ubuntu.img.gz
           ls -l z
           cd z && zip -0 -r ../ut-nikel-twrp-${{ env.RUN_ID }}.zip META-INF boot.img ubuntu.img.gz
-          cd .. && ls -l ut-nikel-twrp-*.zip && sha256sum ut-nikel-twrp-*.zip > SHA256SUMS
+          zip -0 ../ut-nikel-bootonly-${{ env.RUN_ID }}.zip META-INF/com/google/android/* boot.img ubuntu.size
+          cd .. && ls -l ut-nikel-*.zip && sha256sum ut-nikel-*.zip > SHA256SUMS
       - name: Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          TAG=ut-nikel-${{ env.RUN_ID }}
-          gh release create "$TAG" ut-nikel-twrp-*.zip SHA256SUMS --target ${{ github.sha }} \
+          TAG=ut-nikel-${{ env.RUN_ID }}-r${{ github.run_number }}
+          gh release create "$TAG" ut-nikel-*.zip SHA256SUMS --target ${{ github.sha }} \
             --prerelease --title "Ubuntu Touch nikel (test, run ${{ env.RUN_ID }})" \
             --notes "Не проверено на телефоне. Без vendor: максимум загрузка и SSH по USB. Прошивать в TWRP; zip сам делает бэкап boot в /sdcard/ut-nikel-boot-backup.img."
