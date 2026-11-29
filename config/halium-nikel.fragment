@@ -113,8 +113,19 @@ CONFIG_MTK_COMBO_BT_HCI=m
 # CONFIG_BT_HCIBTSDIO is not set
 # CONFIG_BT_HCIUART is not set
 
-# USB networking for SSH (first boot test showed only mass storage "File-CD Gadget", no f_rndis built)
-CONFIG_USB_CONFIGFS_RNDIS=y
-CONFIG_USB_CONFIGFS_ECM=y
-CONFIG_USB_CONFIGFS_UEVENT=y
-CONFIG_USB_CONFIGFS_NCM=y
+# --- USB gadget (RNDIS, needed for SSH over the cable) ---
+# The CONFIG_USB_CONFIGFS_* lines that used to be here did nothing:
+# CONFIG_USB_CONFIGFS is not built in this 3.18 MTK tree, so those symbols are
+# invisible to Kconfig and olddefconfig silently dropped them. RNDIS on this
+# port goes through the legacy android_usb driver instead (CONFIG_USB_G_ANDROID
+# plus a plain #include "f_rndis.c"), which is built unconditionally.
+#
+# These two are the real difference from burnutec's known-good nikel_defconfig:
+# scripts/build-halium-kernel.sh disables them for nikel, but burnutec's own
+# arch/arm64/configs/nikel_defconfig keeps them ON and that kernel has working
+# USB. With them off the SSUSB/MUSB controller never comes up in device mode,
+# so the phone does not enumerate on the PC at all (first boot: the PC saw
+# nothing, not even an unknown device).
+CONFIG_USB_XHCI_MTK=y
+CONFIG_USB_MTK_DUALMODE=y
+
