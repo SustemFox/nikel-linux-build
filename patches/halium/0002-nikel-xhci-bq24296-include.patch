@@ -1,0 +1,35 @@
+From: SustemFox <SustemFox@users.noreply.github.com>
+Subject: [PATCH] nikel: include bq24296.h for USB_XHCI_MTK OTG boost
+
+xhci-mtk-driver.c calls bq24296_set_otg_config() and friends when
+CONFIG_MTK_BQ24296_SUPPORT is set, but never includes the header that
+declares them. drivers/misc/mediatek/Makefile builds with -Werror, so
+turning CONFIG_USB_XHCI_MTK on (needed for the SSUSB controller to come
+up in dual-role mode on nikel) failed with "implicit declaration".
+
+Add the include directory and the guarded include. nikel is micro-USB,
+so the Type-C switch is off and the OTG boost path is the bq24296 one.
+---
+--- a/drivers/misc/mediatek/xhci/Makefile
++++ b/drivers/misc/mediatek/xhci/Makefile
+@@ -23,6 +23,7 @@
+ ccflags-y += -I$(srctree)/drivers/misc/mediatek/mu3d/drv
+ ccflags-y += -I$(srctree)/drivers/misc/mediatek/mu3d/hal
+ ccflags-y += -I$(srctree)/drivers/misc/mediatek/usb_c/inc
++ccflags-y += -I$(srctree)/drivers/misc/mediatek/power/mt6797
+ ifeq ($(CONFIG_TCPC_CLASS),y)
+ 	ccflags-y += -I$(srctree)/drivers/misc/mediatek/usb_c/tcpc/inc
+ endif
+--- a/drivers/misc/mediatek/xhci/xhci-mtk-driver.c
++++ b/drivers/misc/mediatek/xhci/xhci-mtk-driver.c
+@@ -14,6 +14,10 @@
+ #include <xhci.h>
+ #include "xhci-mtk-driver.h"
+ #include "xhci-mtk-power.h"
++
++#if defined(CONFIG_MTK_BQ24296_SUPPORT)
++#include <bq24296.h>
++#endif
+ #include <linux/kernel.h>	/* printk() */
+ #include <linux/slab.h>
+ #include <linux/delay.h>
