@@ -1,0 +1,37 @@
+From: SustemFox <SustemFox@users.noreply.github.com>
+Subject: [PATCH] nikel: bind mtu3d to lowercase "mediatek,usb3" compatible
+
+The MUSB/SSUSB glue driver matched only "mediatek,USB3", but every board dts
+in this tree - including nikel.dts and SHIFT6m_mt6797.dts - declares
+/soc/usb3@11270000 with compatible = "mediatek,usb3" (lowercase). Device tree
+matching is case-sensitive, so mtu3d_probe() was never called:
+
+  - no platform_device "musb-hdrc" was created,
+  - usb_add_gadget_udc() never ran, so /sys/class/udc stayed empty,
+  - android_usb (CONFIG_USB_G_ANDROID) had no UDC to bind to,
+  - the phone never enumerated on the host at all, not even as an
+    unknown/erroring USB device.
+
+Keep the existing uppercase entry for other boards and add the lowercase one.
+---
+--- a/drivers/misc/mediatek/mu3d/drv/musb_init.c
++++ b/drivers/misc/mediatek/mu3d/drv/musb_init.c
+@@ -106,6 +106,18 @@
+ 	 .compatible = "mediatek,USB3",
+ 	 .data = &mtu3d_data,
+ 	 },
++	/*
++	 * nikel: the board dts spells the node /soc/usb3@11270000 with a
++	 * lowercase compatible ("mediatek,usb3", same as SHIFT6m_mt6797.dts).
++	 * DT matching is case-sensitive, so with only the uppercase entry above
++	 * mtu3d_probe() never ran: no musb device, no UDC in /sys/class/udc,
++	 * android_usb could not bind and the phone never enumerated on the PC -
++	 * not even as an unknown device. Accept both spellings.
++	 */
++	{
++	 .compatible = "mediatek,usb3",
++	 .data = &mtu3d_data,
++	 },
+ 	{},
+ };
+ 
