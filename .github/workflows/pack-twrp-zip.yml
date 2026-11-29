@@ -1,4 +1,4 @@
-name: pack-twrp-zip
+﻿name: pack-twrp-zip
 # Packs a TWRP-flashable zip (boot.img -> boot, ubuntu.img -> /data/ubuntu.img)
 # from the artifacts of a finished build-ut run, and publishes it as a GitHub Release.
 on:
@@ -11,7 +11,10 @@ on:
     branches: [ut-nikel]
     paths: [".github/workflows/pack-twrp-zip.yml", "twrp-zip/**"]
 env:
-  RUN_ID: ${{ github.event.inputs.run_id || '46183628379' }}
+  # No hardcoded fallback. The old '|| 46183628379' made every push-triggered
+  # run pack the artifacts of build-ut-nikel run #1 (the first, pre-RNDIS build),
+  # which is why releases r2/r3 shipped a kernel byte-identical to an older one.
+  RUN_ID: ${{ github.event.inputs.run_id }}
 permissions:
   contents: write
   actions: read
@@ -20,6 +23,14 @@ jobs:
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
+      - name: Require run_id
+        run: |
+          if [ -z "${{ env.RUN_ID }}" ]; then
+            echo "::error::run_id is empty - trigger this workflow with -f run_id=<build-ut run id>"
+            exit 1
+          fi
+          echo "packing artifacts of run ${{ env.RUN_ID }}"
+
       - name: Free disk space
         run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL; df -h /
       - uses: actions/download-artifact@v4
@@ -48,3 +59,4 @@ jobs:
           gh release create "$TAG" ut-nikel-*.zip SHA256SUMS --target ${{ github.sha }} \
             --prerelease --title "Ubuntu Touch nikel (test, run ${{ env.RUN_ID }})" \
             --notes "Не проверено на телефоне. Без vendor: максимум загрузка и SSH по USB. Прошивать в TWRP; zip сам делает бэкап boot в /sdcard/ut-nikel-boot-backup.img."
+
