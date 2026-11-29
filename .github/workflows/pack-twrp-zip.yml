@@ -53,7 +53,7 @@ jobs:
           cd z && zip -0 -r ../ut-nikel-twrp-${{ env.RUN_ID }}.zip META-INF files boot.img ubuntu.img.gz
           # files/ = screenless rootfs fixes; the bootonly zip applies them too,
           # so a 13 MB flash is enough on a phone that already has a rootfs.
-          zip -0 ../ut-nikel-bootonly-${{ env.RUN_ID }}.zip META-INF/com/google/android/* files boot.img ubuntu.size
+          zip -0 -r ../ut-nikel-bootonly-${{ env.RUN_ID }}.zip META-INF/com/google/android/* files boot.img ubuntu.size
           cd .. && ls -l ut-nikel-*.zip && sha256sum ut-nikel-*.zip > SHA256SUMS
       - name: Release
         env:
