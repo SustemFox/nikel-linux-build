@@ -1,4 +1,4 @@
-﻿name: pack-twrp-zip
+name: pack-twrp-zip
 # Packs a TWRP-flashable zip (boot.img -> boot, ubuntu.img -> /data/ubuntu.img)
 # from the artifacts of a finished build-ut run, and publishes it as a GitHub Release.
 on:
