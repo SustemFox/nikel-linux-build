@@ -8,8 +8,8 @@ curl -sfL -o ota.zip "$URL"; sha256sum ota.zip
 unzip -l ota.zip | grep -vE "META-INF/(com/android/metadata|CERT)" | head -40
 if unzip -l ota.zip | grep -q payload.bin; then
   unzip -o -q ota.zip payload.bin
-  pip install -q protobuf==3.20.3 bsdiff4 brotli >/dev/null
-  git clone -q --depth 1 https://github.com/vm03/payload_dumper pd
+  pip install -q protobuf==3.20.3 bsdiff4 brotli zstandard >/dev/null
+  git clone -q --depth 1 https://github.com/vm03/payload_dumper pd; pip install -q -r pd/requirements.txt >/dev/null || true
   python3 pd/payload_dumper.py --images vendor payload.bin >/dev/null; mv output/vendor.img vendor.img
 else
   unzip -o -q ota.zip 'vendor.*' 'system.*' || true
