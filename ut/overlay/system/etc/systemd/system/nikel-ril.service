@@ -1,0 +1,14 @@
+[Unit]
+Description=Nikel: MTK telephony props and RIL start
+After=lxc-android-config.service nikel-nvdata.service
+Requires=lxc-android-config.service
+Before=ofono.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+TimeoutStartSec=180
+ExecStart=/usr/libexec/nikel/ril-start.sh
+
+[Install]
+WantedBy=multi-user.target
