@@ -33,7 +33,13 @@ echo "== vndk-sp"; ls $SR/lib64/vndk-sp | head -60
 mkdir -p vndksp/lib64 vndksp/lib vndksp/vndk/lib64 vndksp/vndk/lib
 sudo cp -a $SR/lib64/vndk-sp/. vndksp/lib64/; sudo cp -a $SR/lib/vndk-sp/. vndksp/lib/
 # full 8.1 VNDK too (HIDL interface libs such as android.hardware.power@1.0)
-sudo cp -a $SR/lib64/vndk/. vndksp/vndk/lib64/; sudo cp -a $SR/lib/vndk/. vndksp/vndk/lib/
+ls -d $SR/lib64/vndk* || true
+VD=""; for d in vndk vndk-27 vndk-26; do [ -d $SR/lib64/$d ] && { VD=$d; break; }; done
+if [ -n "$VD" ]; then sudo cp -a $SR/lib64/$VD/. vndksp/vndk/lib64/; sudo cp -a $SR/lib/$VD/. vndksp/vndk/lib/
+else  # 8.1 without a separate vndk dir: take the HIDL interface libs from lib/lib64
+  sudo cp -a $SR/lib64/android.hardware.*.so $SR/lib64/android.hidl.*.so $SR/lib64/vendor.*.so vndksp/vndk/lib64/ 2>/dev/null || true
+  sudo cp -a $SR/lib/android.hardware.*.so $SR/lib/android.hidl.*.so $SR/lib/vendor.*.so vndksp/vndk/lib/ 2>/dev/null || true
+fi
 echo "== vndk count"; ls vndksp/vndk/lib64 | wc -l
 sudo tar -C v -cf - . | zstd -19 -T0 > "../$OUT/shift6m-vendor.tar.zst"
 sudo tar -C vndksp -cf - . | zstd -19 -T0 > "../$OUT/shift6m-vndk-sp.tar.zst"
