@@ -188,3 +188,8 @@ CONFIG_PROC_KCORE=y
 CONFIG_RFKILL=y
 CONFIG_RFKILL_INPUT=y
 CONFIG_RFKILL_REGULATOR=y
+
+# mrdump reset key: nikel's DT maps mrdump_ext_rst to EINT29 (GPIO29), which
+# toggles when the camera powers up. hal_kpd then reports KEY_RESTART held and
+# systemd-logind powers the phone off ~8 s after the camera starts.
+# CONFIG_MTK_MRDUMP_KEY is not set
