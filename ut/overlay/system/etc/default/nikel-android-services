@@ -1,0 +1,6 @@
+# nikel: what /usr/libexec/nikel/android-services.sh starts in the Android container.
+NIKEL_GRAPHICS_HALS="configstore-hal-1-0 gralloc-2-0 hwcomposer-2-1"
+# MediaTek power HAL (vendor.mediatek.hardware.power@1.1). It drives PPM/perfservice;
+# set to 0 if it overrides the kernel's PPM defaults badly.
+NIKEL_POWER_HAL=1
+NIKEL_WIFI=1

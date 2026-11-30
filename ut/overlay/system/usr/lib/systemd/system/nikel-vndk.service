@@ -1,0 +1,14 @@
+[Unit]
+Description=nikel: bind the SHIFT6m 8.1 VNDK into /android/system/{lib,lib64}/vndk{,-sp}-26
+DefaultDependencies=no
+After=mount-android-system.service mount-halium-overlay.service mount-android-partitions.service lxc-android-config-mount-apexes.service nikel-vendor.service
+Before=lxc-android-config.service lightdm.service
+ConditionPathExists=/userdata/shift-vndk26
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/libexec/nikel/vndk-mounts.sh
+
+[Install]
+WantedBy=multi-user.target

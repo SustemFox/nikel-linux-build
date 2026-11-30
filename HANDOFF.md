@@ -24,6 +24,26 @@ GPU при этом в порядке — это проверено по ран�
 
 ---
 
+## 2026-11-30: правки производительности (ветка ut-nikel)
+
+Подробно — `docs/performance.md`. Кратко:
+
+- ядро: `patches/halium/0005..0009` — PBM больше не резервирует 3000 мВт под
+  неработающий модем (CPU/GPU получают бюджет), gpufreq pbm-ignore снимает
+  текущий лимит, PPM DLPT-политика выключена по умолчанию, HICA = 4L_LL без
+  лимита big, DLPT-ребут не срабатывает на зарядке, убран printk-шум
+  (ENOSYS-дампы, cpufreq, ccmni, pbm/ppm); `CONFIG_DEBUG_SPINLOCK` выключен.
+- rootfs (юниты в `/usr/lib/systemd/system`): `nikel-vendor.service`,
+  `nikel-vndk.service` (VNDK bind-mount), `nikel-android-hals.service`
+  (gralloc/hwcomposer/configstore/power HAL), `nikel-wifi.service` (wmt → wlan0),
+  `nikel-cpu-tune.service` (interactive + PPM), drop-in для pulseaudio,
+  `device-hacks` больше не висит.
+- `/etc/systemd/system` на телефоне — persistent (`/data/system-data`), поэтому
+  новые юниты положены в `/usr/lib/systemd/system`; старый `nikel-vendor.service`
+  из `/etc` перекрывает одноимённый из образа (содержимое совпадает).
+
+---
+
 ## 0. Рабочий релиз
 
 **`ut-nikel-46264188490-r14`** — это то, что сейчас работает на телефоне.

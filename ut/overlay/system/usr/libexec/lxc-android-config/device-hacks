@@ -1,15 +1,16 @@
 #!/bin/sh
+# nikel: the SHIFT6m version of this script waited for service.nvram_init=Ready
+# and service.wcn.driver.ready=yes, which never happen under this port, so
+# device-hacks.service stayed "activating" forever. Wi-Fi bring-up moved to
+# nikel-wifi.service (/usr/libexec/nikel/android-services.sh wifi).
 
-# Wait for the property system to be up.
-while [ ! -e /dev/socket/property_service ]; do sleep 0.1; done
-
-# Wait for nvram to be loaded.
-while [ "$(getprop service.nvram_init)" != "Ready" ]; do sleep 0.2; done
-while [ "$(getprop service.wcn.driver.ready)" != "yes" ]; do sleep 0.2; done
-
-# enable Wi-Fi adapter in client mode
-while [ ! -e /dev/wmtWifi ]; do sleep 0.2; done
-echo S > /dev/wmtWifi
+# Wait (bounded) for the property system to be up.
+i=0
+while [ ! -e /dev/socket/property_service ]; do
+    i=$((i + 1)); [ "$i" -gt 600 ] && exit 0
+    sleep 0.1
+done
 
 # set wifi.interface property since urfkill.conf expects that
 setprop wifi.interface wlan0
+exit 0

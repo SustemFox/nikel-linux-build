@@ -1,0 +1,15 @@
+[Unit]
+Description=nikel: bind stock vendor blobs into /android/vendor
+DefaultDependencies=no
+After=mount-android-system.service mount-halium-overlay.service mount-android-partitions.service lxc-android-config-mount-apexes.service
+Before=lxc-android-config.service lightdm.service
+ConditionPathExists=/userdata/shift-vendor/lib64/egl/libGLES_mali.so
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/mount --bind /userdata/shift-vendor /android/vendor
+ExecStop=-/bin/umount /android/vendor
+
+[Install]
+WantedBy=multi-user.target

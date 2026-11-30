@@ -1,0 +1,13 @@
+[Unit]
+Description=nikel: interactive governor + PPM defaults for Ubuntu Touch
+After=lxc-android-config.service
+# Android init (e.g. a power HAL) may rewrite the governor tunables; run after it settled.
+After=nikel-android-hals.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/libexec/nikel/cpu-tune.sh
+
+[Install]
+WantedBy=multi-user.target

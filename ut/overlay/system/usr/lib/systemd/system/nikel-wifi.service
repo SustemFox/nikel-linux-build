@@ -1,0 +1,13 @@
+[Unit]
+Description=nikel: bring up MT6797 CONSYS Wi-Fi (wmt_loader, wmt_launcher, /dev/wmtWifi)
+After=lxc-android-config.service nikel-vendor.service nikel-vndk.service nikel-android-hals.service
+Wants=lxc-android-config.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+TimeoutStartSec=3min
+ExecStart=/usr/libexec/nikel/android-services.sh wifi
+
+[Install]
+WantedBy=multi-user.target
