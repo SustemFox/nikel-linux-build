@@ -68,7 +68,10 @@ done
 AA_REF="${AA_REF:-fc8d163c4e552f26576c1d72281cbc03667a8e14}"
 if [ "${APPARMOR_BACKPORT:-1}" = 1 ]; then
     curl -sfL "https://raw.githubusercontent.com/ubports/apparmor-backports-ut/$AA_REF/apparmor-3.18.tar.bz2" -o "$WORK/aa318.tbz"
-    rm -rf security/apparmor && tar xjf "$WORK/aa318.tbz" -C security && echo "applied: apparmor-3.18 backport ($AA_REF)"
+    # the .tar.bz2 in that repo is actually a plain tar; let tar auto-detect, extract aside first
+    rm -rf "$WORK/aa318" && mkdir -p "$WORK/aa318" && tar xf "$WORK/aa318.tbz" -C "$WORK/aa318"
+    [ -f "$WORK/aa318/apparmor/Kconfig" ] || { echo "apparmor backport: bad archive"; exit 1; }
+    rm -rf security/apparmor && mv "$WORK/aa318/apparmor" security/ && echo "applied: apparmor-3.18 backport ($AA_REF)"
 fi
 # dtc host fix for GCC 10+ (already present in halium-9.0, kept for safety)
 sed -i 's/^YYLTYPE yylloc;/extern YYLTYPE yylloc;/' scripts/dtc/dtc-lexer.lex.c_shipped
