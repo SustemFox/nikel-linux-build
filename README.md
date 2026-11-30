@@ -1,12 +1,25 @@
-> **Текущее состояние проекта → [HANDOFF.md](HANDOFF.md)**
->
-> Кратко (2026-11-29, проверено на устройстве):
-> - Ubuntu Touch (Halium 9) **загружается и работает**
-> - **SSH по USB-кабелю работает**: `ssh phablet@10.15.19.82` (RNDIS, ПК получает 10.15.19.100/24)
-> - Дисплей работает: `/dev/fb0` 1080x1920x3, подсветка управляется
-> - **UI заблокирован**: драйвер Mali не находит клок `clk_mfg` в DT и вешает ядро
->   при обращении к `/dev/mali0`. Подробности: [docs/ui-blocker.md](docs/ui-blocker.md)
-> - USB-сеть: [docs/usb-networking.md](docs/usb-networking.md)
+> **Подробности и история → [HANDOFF.md](HANDOFF.md)**
+
+## Статус на 2026-12-01 (ветка ut-nikel, 51d10c0)
+
+| Что | Состояние |
+|---|---|
+| Загрузка Ubuntu Touch 24.04 (Halium 9, ядро SHIFT 4.4) | работает, доходит до graphical.target (~1 мин 33 с, причина роста не разобрана) |
+| Графический интерфейс Lomiri | работает (vendor SHIFT6m 8.1 + VNDK 8.1) |
+| Дисплей, тач, подсветка | работает |
+| Wi-Fi | работает (wmt → wlan0) |
+| USB-сеть (RNDIS) + SSH | работает, `nikel-usbnet` как simple-служба |
+| Libertine (контейнер noble, apt) | работает |
+| Медиакодеки (mediacodec, OMX из 8.1) | служба запущена; аппаратное декодирование не проверено |
+| Модем / RIL | ril_0/ril_1 Online, без SIM звонки не проверены |
+| Bluetooth | hci0 поднимается (патч MWS), с устройством не проверено |
+| NVRAM | монтируется `nikel-nvdata.service` |
+| Отпечаток (FPC1145) | не работает, biometryd замаскирован |
+| Звук, камера, GPS, NFC, SD/OTG | не проверены |
+| apparmor.service | failed, не разобран |
+
+Обновление системы — новым rootfs/boot из GitHub Actions (TWRP-zip), OTA нет.
+
 # nikel-linux-build
 
 Сборка Linux для Redmi Note 4X (Xiaomi nikel, MediaTek MT6797 / Helio X20).
