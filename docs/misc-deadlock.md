@@ -1,126 +1,183 @@
-# misc_mtx deadlock — the real reason `/dev/mali0` cannot be opened
+# misc_mtx deadlock — что уже известно
 
-State on **2026-11-29 ~18:40 UTC** (phone on release r14, kernel
-`3.18.60-nikel-halium-g3c9dfd39-dirty`).
+Состояние на **2026-11-30**, релиз r14, ядро
+`3.18.60-nikel-halium-g3c9dfd39-dirty`.
 
-This document supersedes the Mali-power theory. The GPU is not the problem at
-this level: **no misc device can be opened at all**, and `/dev/mali0` is a misc
-device (major 10, minor 44).
+Документ заменяет теорию про питание Mali. GPU тут ни при чём: **на телефоне
+нельзя открыть ни одно misc-устройство**, а `/dev/mali0` — это misc 10:44.
 
 ---
 
-## Symptom
+## Симптом
 
-Every misc device open blocks forever, and `/proc/misc` cannot be read:
-
-```
-/dev/alarm           0/10 opens succeeded
-/dev/uinput          0/10 opens succeeded
-/dev/ashmem          0/10 opens succeeded
-/dev/binder          0/10 opens succeeded
-/dev/hwbinder        0/10 opens succeeded
-/dev/loop-control    0/10 opens succeeded
-/proc/misc           0/5  succeeded
-
-/dev/rtc0           10/10 opens succeeded      <- control, major 247, own cdev
-```
-
-`/dev/rtc0` is not a misc device and is unaffected. Every major-10 device is
-dead. That is the signature of `misc_mtx` being held permanently:
-`misc_open()` and `misc_seq_start()` (used by `/proc/misc`) both take it.
-
-It is **not** a kernel hang. The system keeps running — SSH, cpufreq, USB,
-battery all work; a second SSH session is fine throughout.
-
-## Timeline
-
-The lock is already held ~90 s after boot, **before anything touches
-`/dev/mali0`**:
+Любое открытие misc-устройства висит навсегда, `/proc/misc` не читается:
 
 ```
-uptime 90.88 s -> /dev/alarm HUNG, /proc/misc HUNG
-                  (no process had ever opened /dev/mali0)
+/dev/alarm           0/10 открытий
+/dev/uinput          0/10
+/dev/ashmem          0/10
+/dev/binder          0/10
+/dev/hwbinder        0/10
+/dev/loop-control    0/10
+/proc/misc           0/5
+
+/dev/rtc0           10/10        <- контроль, major 247, свой cdev
 ```
 
-So the "`open(/dev/mali0)` hangs" idea is wrong as a *cause*: the open hangs
-because the mutex is already gone. `mali0` is a victim, not the culprit.
+`/dev/rtc0` — не misc-устройство и работает. Все major-10 мертвы. Это подпись
+навсегда захваченного `misc_mtx`: его берут и `misc_open()`, и
+`misc_seq_start()` (через который читается `/proc/misc`).
 
-## Who holds it
+Это **не** зависание ядра: система жива, SSH, cpufreq, USB, батарея работают,
+вторая SSH-сессия открывается свободно.
 
-A daemon is spinning in the kernel at ~98 % CPU, in state `R`, with almost all
-of its time in **system** time, and `kill -9` does not remove it:
+## Таймлайн
+
+Мьютекс захвачен уже через ~20 секунд после загрузки, **до того как кто-либо
+открывает `/dev/mali0`**:
 
 ```
-PID   %CPU   TIME  COMMAND
-1399  98.9  07:43  ofonod      utime=11  stime=46370     <- first boot
-1368  96.3  04:45  sensorfwd   (after ofono was masked)
+uptime 53 s  ->  /dev/ashmem HUNG, /proc/misc HUNG
 ```
 
-`stime` grows ~98 ticks per second:
+Значит «`open(/dev/mali0)` вешает» — не причина, а следствие. `mali0` —
+жертва, как и все остальные misc-устройства.
+
+## Кто держит
+
+В ядре крутится процесс в состоянии `R` на ~100% CPU, почти всё время в
+**system time**, и `kill -9` его не снимает:
+
+```
+PID   STAT  %CPU   TIME      COMMAND
+1524  R     98.8   00:08:02  mount -t squashfs /tmp/syscheck-squashfs-4148317309 /tmp/syscheck-mountpoint-1785259302
+```
+
+`stime` растёт примерно на 100 тиков в секунду:
 
 ```
 t0 stime=48972
-t1 stime=49267        (3 s later)
+t1 stime=49267      (через 3 с)
 ```
 
-A task burning pure kernel time forever is looping in kernel code. Because the
-process never gets its fd back and `/proc/misc` stays blocked, the loop is
-inside `misc_open` — i.e. inside some driver's `->open()` — while holding
-`misc_mtx`.
+Задача, которая вечно жжёт чистое время ядра, крутится в коде ядра. FD она
+так и не получает, а `/proc/misc` остаётся заблокированным, значит цикл —
+внутри чьего-то `->open()` под `misc_mtx`.
 
-`sensorfwd` maps **libgbinder** and was observed in `openat("/dev/binder")`;
-`/dev/binder` is misc 10:55. Both ofono and sensorfwd are hybris clients that
-go through binder. That points at the binder/hwbinder open path in this kernel.
+### Что именно открывает `mount`
 
-Killing the spinner does not help (it cannot be killed while looping in the
-kernel), and masking `ofono.service` only moved the spinner to the next
-hybris daemon — so the bug is in a shared kernel path, not in one daemon.
+`/dev/loop-control` (misc 10:237). Именно его открывает
+`loop_control_get_free()` в `drivers/block/loop.c`, когда `mount -t squashfs`
+собирает loop-устройство.
 
-## Why this matters for the UI
+Источник этих монтирований — **snapd**, его `syscheck` при старте проверяет
+поддержку squashfs:
 
-`misc_mtx` being permanently held means:
+```
+/usr/lib/snapd/snapd: github.com/snapcore/snapd/syscheck.CheckSystem
+                      syscheck-squashfs-  syscheck-mountpoint-
+```
 
-- `/dev/mali0` can never be opened → Mali is unreachable regardless of power,
-  clocks, or blob ABI. All earlier Mali theories are moot until this is fixed.
-- `/dev/binder`, `/dev/hwbinder`, `/dev/ashmem` are all unreachable too, which
-  is why `sensorfwd`, `repowerd`, `bluebinder`, `lomiri-location-service` and
-  `ofonod` all crash-loop, and why `lxc@android` reports `failed`.
+Такие `mount` плодятся десятками и не умирают:
 
-One deadlock explains the whole cluster of failures.
+```
+1524     1  R  00:08:02  mount -t squashfs /tmp/syscheck-squashfs-4148317309 ...
+3828     1  D  00:00:00  mount -t squashfs /tmp/syscheck-squashfs-3567389011 ...
+4785     1  D  00:00:00  mount -t squashfs /tmp/syscheck-squashfs-1220338376 ...
+5744     1  D  00:00:00  mount -t squashfs /tmp/syscheck-squashfs-2347418050 ...
+6712  6675  D  00:00:00  mount -t squashfs /tmp/syscheck-squashfs-139957758 ...
+```
 
-## What has been ruled out
+Первый завис навсегда (и держит мьютекс), остальные висят в `D` на том же
+мьютексе. Отсюда и load average 40+.
 
-- **GPU power / clocks** — all seven `mfg` clocks are obtained, the external
-  buck is FAN53555/FAN53526 (present and probed), `VGPU_EN = 1`, DVFS at
-  365 MHz / 910 mV, and `mali0` probes successfully (`Probed as mali0`).
-  See `ui-blocker.md`.
-- **`status 8`** — this is `version_status` from the `GPU_ID` register, not an
-  error.
+### Проверено: баг не привязан к конкретному процессу
+
+Замаскировали `snapd.service` и `snapd.socket`, перезагрузились — `syscheck`
+больше не запускается, `mount` не появляется. **Зависание осталось**, и
+спиннером стал первый, кто вообще открыл misc-устройство в этой загрузке:
+
+```
+uptime 63 s -> /dev/ashmem HUNG, /proc/misc HUNG
+1262  R  97.5  00:01:23  mediaextractor
+```
+
+То есть крутится не «mount» и не «ofonod» и не «sensorfwd» — крутится **любой**
+первый открыватель. Это прямо указывает на цикл в общем списке `misc_list`:
+`misc_open()` берёт `misc_mtx`, идёт по `list_for_each_entry(c, &misc_list, list)`
+и не находит конца, потому что список зациклен.
+
+Раньше это же подтвердилось с другой стороны: в первой загрузке спиннером был
+`ofonod` (открывает `/dev/hwbinder`), после его маскировки — `sensorfwd`
+(тоже binder), потом — `mount`. Процесс меняется, поведение то же.
+
+Список зацикливается, если `misc_register()` вызван дважды для одной и той же
+структуры (повторный `list_add` на уже связанный узел даёт петлю), либо если
+`misc_deregister()` вызван дважды. Искать надо драйвер, который регистрирует
+misc-устройство не один раз.
+
+## Почему детекторы не сработали
+
+В ядре включены `MAGIC_SYSRQ` и `STACKTRACE`, но **нет**
+`FUNCTION_TRACER`, `KPROBES`, `LOCKUP_DETECTOR`, `DETECT_HUNG_TASK`.
+Плюс размотчик сломан:
+
+- `sysrq l` печатает на каждый CPU ровно две строки —
+  `CPU N: / Call trace: / dump_backtrace+0x0/0x170`, то есть сам себя;
+- `sysrq t` и `sysrq w` — то же самое, у всех задач одинаковый «стек»;
+- `/proc/PID/stack` пуст или содержит `0xffffffc001819000` / `el1_preempt`;
+- `/proc/kcore` и `/dev/mem` отсутствуют.
+
+Поэтому PC спиннера снаружи не достать. Нужны `LOCKUP_DETECTOR`
+(softlockup вызовет `show_regs` с настоящим PC) и `FRAME_POINTER`
+(починит цепочку кадров).
+
+## Что уже исключено
+
+- **Питание и клоки GPU** — все семь клоков `mfg` получены, бак
+  FAN53555/53526 найден и работает, `VGPU_EN = 1`, DVFS 365 МГц / 910 мВ,
+  драйвер поднялся (`Probed as mali0`). Подробности — `ui-blocker.md`.
+- **`status 8`** — это `version_status` из регистра `GPU_ID`, не ошибка.
 - **`Continuing without Mali regulator/clock control`** — compile-time
-  messages; `CONFIG_REGULATOR`/`CONFIG_COMMON_CLK` are off in kbase by design.
-- **Blob/kernel ABI mismatch** — cannot be tested while the device cannot be
-  opened at all.
+  сообщения: в kbase выключены `CONFIG_REGULATOR` / `CONFIG_COMMON_CLK`.
+- **ABI блоба и ядра** — проверить нельзя, пока устройство не открывается.
 
-## Next step
+## Отдельная странность: дубликат `flashlightdrv`
 
-Bisect the spinner. Masking `ofono` moved it to `sensorfwd`, so next is to mask
-the remaining hybris daemons (`sensorfwd`, `bluebinder`,
-`lomiri-location-service`, `repowerd`) and see whether `misc_mtx` frees. If it
-does not, the culprit is in the kernel binder path and must be fixed there —
-candidates: `binder_open`/`binder_mmap` in this tree, or a MediaTek patch to
-`fs/proc/misc.c`.
+На 0.77 с драйвер вспышки пытается зарегистрировать уже занятое имя:
 
-Useful on-device checks:
-
-```bash
-# is the lock still held?
-timeout -s KILL 3 sh -c 'exec 9</dev/ashmem' && echo OK || echo HUNG
-timeout -s KILL 3 cat /proc/misc >/dev/null && echo OK || echo HUNG
-
-# who is burning kernel time
-ps -eo pid,stat,pcpu,time,comm --sort=-time | head
+```
+sysfs: cannot create duplicate filename '/class/flashlightdrv'
+kobject_add_internal failed for flashlightdrv with -EEXIST
+kd_camera_flashlight: probe of kd_camera_flashlight.0 failed with error -1
 ```
 
-Note: `timeout` without `-s KILL` does not work here — the blocking syscall
-returns `-ERESTARTSYS` and simply restarts, so a plain `timeout` never fires.
-Always use `timeout -s KILL`.
+При этом класс существует и создан кем-то другим:
+
+```
+/sys/class/flashlightdrv/kd_camera_flashlight
+  -> ../../devices/virtual/flashlightdrv/kd_camera_flashlight
+```
+
+Значит в ядре **два** драйвера вспышки, и один из них регистрирует класс
+`flashlightdrv` первым. `kd_camera_flashlight` — это misc-устройство, и он
+как раз кандидат на двойную регистрацию. Проверять первым делом.
+
+## Ложный след: squashfs
+
+`CONFIG_SQUASHFS_DECOMP_MULTI=y` включает многопоточную распаковку. Отключение
+(`CONFIG_SQUASHFS_DECOMP_SINGLE=y`) уберёт `mount -t squashfs` от snapd, но
+эксперимент показал, что это **не помогает**: спиннером становится следующий
+же открыватель misc-устройства. Только маскирует симптом.
+
+## Дальше
+
+1. Собрать ядро с `LOCKUP_DETECTOR`, `DETECT_HUNG_TASK=30`,
+   `DEBUG_MUTEXES`, `FRAME_POINTER`, `PROC_KCORE` (сборка `46387348599`).
+   Без `PANIC_ON_OOPS`/`BOOTPARAM_HUNG_TASK_PANIC`: pstore на устройстве нет,
+   паника выбросит отчёт, а так мы прочитаем его из dmesg по SSH.
+2. Загрузиться, дождаться softlockup, снять dmesg.
+3. По `System.map`/`vmlinux` (теперь кладутся в артефакт) превратить PC в
+   имя функции.
+4. По результату — либо откатить `flashlightdrv` в `kd_camera_flashlight`,
+   либо чинить конкретный `->open()`.
