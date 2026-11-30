@@ -1,0 +1,14 @@
+[Unit]
+Description=nikel: keep the root filesystem writable (apt works without remount)
+# Ubuntu Touch mounts / read-write on the next boot when /userdata/.writable_image exists.
+# Set NIKEL_WRITABLE=0 in /etc/default/nikel-writable to stop creating it.
+ConditionPathExists=!/userdata/.writable_image
+RequiresMountsFor=/userdata
+
+[Service]
+Type=oneshot
+EnvironmentFile=-/etc/default/nikel-writable
+ExecStart=/bin/sh -c '[ "${NIKEL_WRITABLE:-1}" = 0 ] || touch /userdata/.writable_image'
+
+[Install]
+WantedBy=multi-user.target
