@@ -1,0 +1,26 @@
+name: shift6m-vendor
+# Extract /vendor from an official SHIFT6m OTA and publish it as a release asset
+# (graphics HALs + Mali matching the SHIFT mt6797 kernel ABI). See shift-vendor/.
+on:
+  push:
+    branches: [ut-nikel]
+    paths: ["shift-vendor/**", ".github/workflows/shift-vendor.yml"]
+permissions:
+  contents: write
+jobs:
+  extract:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    env:
+      OTA_URL: https://downloads.shiftphones.com/builds/SHIFT6M.SOS.2.1.L.20250221-RELEASE-LIGHT-OTA.zip
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get -qq update && sudo apt-get -qq install -y brotli zstd android-sdk-libsparse-utils >/dev/null
+      - run: bash shift-vendor/extract.sh "$OTA_URL" out
+      - name: Publish release asset
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG=shift6m-vendor-${{ github.run_id }}
+          gh release create "$TAG" out/shift6m-vendor.tar.zst --target "$GITHUB_SHA" --prerelease \
+            --title "$TAG" --notes "/vendor из $OTA_URL (для nikel Halium 9). Не прошивать, только для /android/vendor."

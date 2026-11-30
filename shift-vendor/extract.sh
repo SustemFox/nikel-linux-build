@@ -1,0 +1,28 @@
+#!/bin/bash
+# Pull /vendor out of an official SHIFT6m ShiftOS OTA (same mt6797 kernel ABI as
+# kernel-shift-mt6797) and pack the graphics/HAL part for the nikel Halium 9 container.
+set -euo pipefail
+URL="$1"; OUT="${2:-out}"
+mkdir -p "$OUT" w && cd w
+curl -sfL -o ota.zip "$URL"; sha256sum ota.zip
+unzip -l ota.zip | grep -vE "META-INF/(com/android/metadata|CERT)" | head -40
+if unzip -l ota.zip | grep -q payload.bin; then
+  unzip -o -q ota.zip payload.bin
+  pip install -q protobuf==3.20.3 bsdiff4 brotli >/dev/null
+  git clone -q --depth 1 https://github.com/vm03/payload_dumper pd
+  python3 pd/payload_dumper.py --images vendor payload.bin >/dev/null; mv output/vendor.img vendor.img
+else
+  unzip -o -q ota.zip 'vendor.*' 'system.*' || true
+  git clone -q --depth 1 https://github.com/xpirt/sdat2img s2i
+  [ -f vendor.new.dat.br ] && brotli -d -f vendor.new.dat.br
+  python3 s2i/sdat2img.py vendor.transfer.list vendor.new.dat vendor.img >/dev/null
+fi
+file vendor.img
+mkdir -p v && sudo mount -o ro,loop vendor.img v || { simg2img vendor.img vendor.raw.img && sudo mount -o ro,loop vendor.raw.img v; }
+echo "== build.prop"; grep -hE "^ro\.(vendor\.)?build\.(version\.(release|sdk)|fingerprint|id)=" v/build.prop v/default.prop 2>/dev/null || true
+echo "== hw"; ls v/lib64/hw | head -80
+echo "== egl"; ls -la v/lib64/egl v/etc/vintf/manifest.xml v/manifest.xml 2>/dev/null || true
+grep -hE "<name>android.hardware.graphics" v/manifest.xml v/etc/vintf/manifest.xml 2>/dev/null | sort -u || true
+echo "== bin"; ls v/bin/hw 2>/dev/null | head -60
+sudo tar -C v -cf - . | zstd -19 -T0 > "../$OUT/shift6m-vendor.tar.zst"
+ls -la "../$OUT"
