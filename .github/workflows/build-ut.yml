@@ -64,6 +64,8 @@ jobs:
             work/out/Image.gz-dtb
             work/out/config
             work/out/build.log
+            work/out/System.map
+            work/out/vmlinux
           if-no-files-found: warn
 
       - name: Upload ubuntu.img.zst

@@ -129,3 +129,28 @@ CONFIG_MTK_COMBO_BT_HCI=m
 CONFIG_USB_XHCI_MTK=y
 CONFIG_USB_MTK_DUALMODE=y
 
+# --- TEMPORARY: diagnostics for the misc_mtx deadlock ----------------------
+# The misc device layer is broken on this device. ~20 s after boot the first
+# misc_open() caller starts spinning forever in kernel context at 100% CPU,
+# and from then on every misc open (/dev/mali0, /dev/binder, /dev/hwbinder,
+# /dev/ashmem, /dev/loop-control) blocks on misc_mtx, and /proc/misc cannot be
+# read. /dev/rtc0 (own cdev, major 247) keeps working, so it is the misc layer.
+#
+# The kernel already has MAGIC_SYSRQ and STACKTRACE, but no lockup detector,
+# no hung-task detector, and its unwinder is broken (sysrq l/t/w print nothing
+# but dump_backtrace, /proc/PID/stack is empty), so we cannot see the PC of the
+# spinning task. These options make the kernel report it by itself.
+#
+# Deliberately NOT setting BOOTPARAM_HUNG_TASK_PANIC / PANIC_ON_OOPS: there is
+# no pstore backend on this device (no ramoops in cmdline, /sys/fs/pstore is
+# empty), so a panic would throw the report away. We want it printed to dmesg,
+# which we can read over SSH while the system is still alive.
+CONFIG_DEBUG_KERNEL=y
+CONFIG_LOCKUP_DETECTOR=y
+CONFIG_HARDLOCKUP_DETECTOR=y
+CONFIG_DETECT_HUNG_TASK=y
+CONFIG_DEFAULT_HUNG_TASK_TIMEOUT=30
+CONFIG_DEBUG_MUTEXES=y
+CONFIG_DEBUG_SPINLOCK=y
+CONFIG_FRAME_POINTER=y
+CONFIG_PROC_KCORE=y
