@@ -12,7 +12,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - name: Build libnikelshim.so (NDK, API 24, no RELR: libhybris linker ignores DT_ANDROID_RELR)
+      - name: Build libnikelshim.so (NDK, API 24, no RELR - libhybris linker ignores DT_ANDROID_RELR)
         run: |
           CXX="$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android24-clang++"
           mkdir -p out
