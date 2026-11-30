@@ -57,6 +57,22 @@ do_wifi() {
     done
     asetp wifi.interface wlan0 || true
     echo "wlan0 is up"
+    restart_indicator
+}
+
+# lomiri-indicator-network does not notice a wlan0 that appears after it
+# started (no Wi-Fi list until it is restarted). Normally nikel-wifi.service
+# runs before lightdm; if a session is already up (late wlan0, manual restart
+# of the unit), restart the indicator in every running user manager.
+restart_indicator() {
+    for d in /run/user/*; do
+        [ -d "$d" ] || continue
+        u=$(id -nu "${d##*/}" 2>/dev/null) || continue
+        if systemctl --user -M "$u@" is-active --quiet lomiri-indicator-network.service 2>/dev/null; then
+            echo "restarting lomiri-indicator-network for $u"
+            systemctl --user -M "$u@" restart lomiri-indicator-network.service || true
+        fi
+    done
 }
 
 wait_android || exit 1

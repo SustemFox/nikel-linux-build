@@ -2,11 +2,16 @@
 Description=nikel: bring up MT6797 CONSYS Wi-Fi (wmt_loader, wmt_launcher, /dev/wmtWifi)
 After=lxc-android-config.service nikel-vendor.service nikel-vndk.service nikel-android-hals.service
 Wants=lxc-android-config.service
+# Up before the graphical session, so lomiri-indicator-network sees wlan0
+# from the start (it does not pick up a wlan0 that appears later). The script
+# also restarts the indicator if a session is already running.
+Before=lightdm.service graphical.target
 
 [Service]
 Type=oneshot
 RemainAfterExit=yes
-TimeoutStartSec=3min
+# bounded, so a dead Wi-Fi chip delays lightdm by at most this much
+TimeoutStartSec=90s
 ExecStart=/usr/libexec/nikel/android-services.sh wifi
 
 [Install]

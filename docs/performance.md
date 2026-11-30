@@ -29,6 +29,9 @@
   `NIKEL_POWER_HAL=0` в `/etc/default/nikel-android-services`). Before=lightdm.
 - `nikel-wifi.service` — `wmt_loader` (если нет `/dev/stpwmt`), ~5 с, `wmt_launcher`,
   ожидание `/dev/wmtWifi`, `echo 1 > /dev/wmtWifi` до появления `wlan0`.
+  Before=lightdm.service (lomiri-indicator-network не видит wlan0, появившийся после его
+  старта); если сессия уже запущена — скрипт делает `systemctl --user restart
+  lomiri-indicator-network` для каждого пользователя. TimeoutStartSec=90s.
 - `device-hacks` больше не висит вечно на `service.nvram_init`/`service.wcn.driver.ready`.
 - pulseaudio: drop-in `nikel-vndk26.conf` ставит `HYBRIS_LD_LIBRARY_PATH` с vndk-26/vndk-sp-26
   перед `/system/lib64` (ICU 58 для libxml2 из vndk-26, `android::CallStack` в libutils 8.1).
