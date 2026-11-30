@@ -160,35 +160,23 @@ CONFIG_DEBUG_MUTEXES=y
 CONFIG_FRAME_POINTER=y
 CONFIG_PROC_KCORE=y
 
-
-# --- performance: stop the MediaTek power/HPS logging ----------------------
-# Measured on the device: of 10380 lines in the ring buffer, 5305 (51%) come
-# from the power driver, and the source is mostly the hotplug governor talking
-# to itself every time it parks or wakes a core:
+# --- performance: MediaTek power/HPS logging -------------------------------
+# 5305 of the 10380 lines in the ring buffer (51%) came from the power driver,
+# almost all of it the hotplug governor narrating every park/wake:
+#   [HPS] 1965, [Power/dcm] 1336, [CPUHVFS] 1336, [Power/cpufreq] 668
 #
-#   [HPS]          1965 lines   (every park/wake decision, ~24 times a minute)
-#   [Power/dcm]    1336 lines   (sync DCM on/off around each switch)
-#   [CPUHVFS]      1336 lines   (cluster2 on/off)
-#   [Power/cpufreq] 668 lines
+# This CANNOT be done with config options, and one attempt proved it the hard
+# way: CONFIG_MTK_CPU_HOTPLUG_DEBUG_1/2 only decide whether cpu_chain is
+# static (kernel/cpu.c:54-59). Turning them off fails the build with
+#   kernel/cpu.c:58: error: static declaration of 'cpu_chain' follows
+#   non-static declaration
+# because include/linux/cpu.h / notifier.h declare it extern. Their original
+# values are load-bearing and are left alone here.
 #
-# These are printk calls in the hotplug path, so they cost time exactly when
-# the scheduler is trying to make a decision. Lowering the console loglevel
-# does NOT help (tested: /proc/sys/kernel/printk=1 left the rate unchanged,
-# the messages still go to the ring buffer) - they have to go at compile time.
-#
-# Note on what is NOT the problem: the governor parks everything but cpu0 and
-# cpu4 at idle, which looks alarming but is by design. Under load it brings
-# cores back (measured: 4 parallel CPU hogs run in 181 ms with HPS off and
-# 167 ms with HPS on, i.e. no difference). So this is about log noise in the
-# hotplug path, not about core count.
-CONFIG_MTK_CPU_HOTPLUG_DEBUG_0=y
-CONFIG_MTK_CPU_HOTPLUG_DEBUG_1=n
-CONFIG_MTK_CPU_HOTPLUG_DEBUG_2=n
-CONFIG_MTK_CPU_HOTPLUG_DEBUG_3=n
-# CPU stress-test driver, not used on a shipping device
-# CONFIG_MTK_CPU_STRESS is not set
-# scheduler tracers are debug-only
-# CONFIG_MTK_SCHED_TRACERS is not set
+# The silencing is done by patches/halium/0005-hps-silence-hotplug-logging.patch
+# instead, which turns hps_info() into pr_debug and drops HPS_HRT_BT_EN.
+# Lowering /proc/sys/kernel/printk does not help either - tested, the messages
+# still land in the ring buffer.
 
 # --- rfkill: needed by bluebinder (Bluetooth via vhci) ---------------------
 # bluebinder dies in a restart loop with:
@@ -196,7 +184,7 @@ CONFIG_MTK_CPU_HOTPLUG_DEBUG_3=n
 #   bluebinder.service: Failed with result 'protocol'
 # because the kernel was built without rfkill at all, so /dev/rfkill does not
 # exist and the HCI device can never be handed to BlueZ. Enabling it is the
-# whole fix; nothing else in the tree depends on it being off.
+# whole fix.
 CONFIG_RFKILL=y
 CONFIG_RFKILL_INPUT=y
 CONFIG_RFKILL_REGULATOR=y
