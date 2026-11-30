@@ -8,6 +8,7 @@ ConditionPathExists=/userdata/shift-vendor/lib64/egl/libGLES_mali.so
 [Service]
 Type=oneshot
 RemainAfterExit=yes
+ExecStartPre=-/usr/libexec/nikel/vendor-fixups.sh
 ExecStart=/bin/mount --bind /userdata/shift-vendor /android/vendor
 ExecStop=-/bin/umount /android/vendor
 
