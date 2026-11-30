@@ -2,6 +2,7 @@
 // the Android 9 Halium GSI. Provides symbols that Android 9 removed:
 //  - android_atomic_* (dropped from libcutils in O)   <- libvcodecdrv.so
 //  - eglQueryStringImplementationANDROID (C++ mangled) <- libgem.so
+//  - android::hardware::details::gBnMap            <- 8.1 vendor android.hidl.base@1.0.so
 // Loaded by adding DT_NEEDED libnikelshim.so to the blobs that need it.
 #include <stdint.h>
 #include <dlfcn.h>
@@ -29,3 +30,20 @@ const char* eglQueryStringImplementationANDROID(void* dpy, int name) {
     static qs_t real = (qs_t)dlsym(RTLD_DEFAULT, "eglQueryString");
     return real ? real(dpy, name) : nullptr;
 }
+
+// Android 8.1 vendor android.hidl.base@1.0.so references
+// android::hardware::details::gBnMap (ConcurrentMap<const IBase*, wp<BHwBinder>>),
+// which Android 9 libhidltransport no longer exports to vendor (vndk-sp-26).
+// Layout: libc++ std::map (begin_node, end_node.left, size) + std::mutex
+// (bionic pthread_mutex_t, 40 bytes on arm64). An empty libc++ map has
+// begin_node == &end_node. Never destroyed on purpose.
+namespace android { namespace hardware { namespace details {
+struct NikelBnMap {
+    void* begin_node;
+    void* end_left;
+    unsigned long size;
+    alignas(8) unsigned char mutex[40];
+    NikelBnMap() : begin_node(&end_left), end_left(nullptr), size(0), mutex{} {}
+};
+__attribute__((visibility("default"))) NikelBnMap gBnMap;
+}}}
