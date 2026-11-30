@@ -3,7 +3,7 @@
 # Ubuntu Touch. Uses init's own service definitions (ctl.start), so the
 # services run with the uid/gid/caps from the vendor .rc files.
 #
-#   android-services.sh hals   graphics HALs (+ MediaTek power HAL)
+#   android-services.sh hals   graphics HALs (+ MediaTek power HAL), stop spinning vendor services
 #   android-services.sh wifi   WMT loader/launcher, then switch Wi-Fi on
 #
 # Settings: /etc/default/nikel-android-services
@@ -11,6 +11,8 @@ set -u
 NIKEL_GRAPHICS_HALS="configstore-hal-1-0 gralloc-2-0 hwcomposer-2-1"
 NIKEL_POWER_HAL=1            # power-hal-1-1 (vendor.mediatek.hardware.power@1.1)
 NIKEL_WIFI=1
+# vendor services that only spin (no TEE/fingerprint/PQ on nikel): stopped after the HALs
+NIKEL_STOP_SERVICES="teei_daemon pq-2-0 fps_hal ipsec_mon keymaster-3-0"
 [ -f /etc/default/nikel-android-services ] && . /etc/default/nikel-android-services
 
 aprop()  { lxc-attach -n android -- /system/bin/getprop "$@" 2>/dev/null; }
@@ -36,6 +38,7 @@ start_svc() {
 do_hals() {
     for s in $NIKEL_GRAPHICS_HALS; do start_svc "$s"; done
     [ "$NIKEL_POWER_HAL" = 1 ] && start_svc power-hal-1-1
+    for s in $NIKEL_STOP_SERVICES; do echo "$s: ctl.stop"; asetp ctl.stop "$s"; done
     sleep 2
     for s in $NIKEL_GRAPHICS_HALS power-hal-1-1; do echo "$s: $(aprop init.svc.$s)"; done
 }
