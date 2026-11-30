@@ -24,4 +24,25 @@ for n in (b'brightness', b'flash_mode', b'flash_period'):
 open(p, 'wb').write(d)
 PY
 fi
+M=$V/manifest.xml
+R=$V/etc/init/android.hardware.media.omx@1.0-service.rc
+# 3) Media OMX: SHIFT's omx@1.0-service needs API-27 libstagefright_omx/libmedia_omx that the
+#    GSI does not ship. If the 8.1 libs (from SHIFT6M.SOS.2.1.L.20250221 OTA) are in
+#    $V/lib/omx81, point the service at them; otherwise hide the HAL from the manifest so
+#    clients (media-hub, telephony-service-handler) do not wait for IOmxStore forever.
+if [ -f "$V/lib/omx81/libstagefright_omx.so" ] && [ -f "$R" ]; then
+    grep -q 'LD_LIBRARY_PATH /vendor/lib/omx81' "$R" || \
+        sed -i '/^service mediacodec /a\    setenv LD_LIBRARY_PATH /vendor/lib/omx81' "$R"
+    if ! grep -q 'android.hardware.media.omx' "$M" && [ -f /userdata/vendor-manifest.xml.orig ]; then
+        cp /userdata/vendor-manifest.xml.orig "$M"
+    fi
+elif [ -f "$M" ] && grep -q 'android.hardware.media.omx' "$M"; then
+    [ -f /userdata/vendor-manifest.xml.orig ] || cp "$M" /userdata/vendor-manifest.xml.orig
+    python3 - "$M" <<'PY2'
+import re, sys
+p = sys.argv[1]; s = open(p).read()
+s = re.sub(r'[ \t]*<hal format="hidl">\s*<name>android\.hardware\.media\.omx</name>.*?</hal>\n?', '', s, flags=re.S)
+open(p, 'w').write(s)
+PY2
+fi
 exit 0

@@ -6,4 +6,4 @@ NIKEL_POWER_HAL=1
 NIKEL_WIFI=1
 # Vendor services stopped after the HALs. teei_daemon (Microtrust TEE, SHIFT only) spun one
 # CPU core at ~93% and flooded logd; the others crash-loop. Empty this to keep them.
-NIKEL_STOP_SERVICES="teei_daemon pq-2-0 fps_hal ipsec_mon keymaster-3-0 mediacodec wifi_hal_legacy"
+NIKEL_STOP_SERVICES="teei_daemon pq-2-0 fps_hal ipsec_mon keymaster-3-0 wifi_hal_legacy"
