@@ -63,6 +63,13 @@ for P in "$OV"/android_kernel_xiaomi_nikel/0*.patch "$REPO"/patches/halium/*.pat
     elif git apply -R --check "$P" 2>/dev/null; then echo "already in place: $(basename "$P")"
     else echo "PATCH DID NOT APPLY: $P"; git apply --check -v "$P" || true; exit 1; fi
 done
+# AppArmor 3 backport for 3.18 (UBports, replaces security/apparmor): needed for D-Bus/unix
+# peer labels; without it media-hub gets an empty label and crashes (camera, video).
+AA_REF="${AA_REF:-fc8d163c4e552f26576c1d72281cbc03667a8e14}"
+if [ "${APPARMOR_BACKPORT:-1}" = 1 ]; then
+    curl -sfL "https://raw.githubusercontent.com/ubports/apparmor-backports-ut/$AA_REF/apparmor-3.18.tar.bz2" -o "$WORK/aa318.tbz"
+    rm -rf security/apparmor && tar xjf "$WORK/aa318.tbz" -C security && echo "applied: apparmor-3.18 backport ($AA_REF)"
+fi
 # dtc host fix for GCC 10+ (already present in halium-9.0, kept for safety)
 sed -i 's/^YYLTYPE yylloc;/extern YYLTYPE yylloc;/' scripts/dtc/dtc-lexer.lex.c_shipped
 # burnutec's defconfig switches (nikel_setup_and_build.sh, nikel_off)
