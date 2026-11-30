@@ -1,0 +1,46 @@
+From: SustemFox <SustemFox@users.noreply.github.com>
+Subject: [PATCH] nikel: misc: refuse a duplicate misc_register() instead of looping misc_list
+
+misc_register() runs INIT_LIST_HEAD(&misc->list) before it takes
+misc_mtx and before the duplicate-minor check. When a driver registers
+a miscdevice that is already on misc_list, the check returns -EBUSY,
+but the node has already been reset to point at itself. misc_list then
+contains a self-loop, and the first misc_open() of any minor that sits
+behind that node spins in list_for_each_entry() with misc_mtx held, so
+every later open of a misc device (binder, ashmem, mali0, loop-control)
+and /proc/misc blocks.
+
+Check for the struct on the list under the mutex first, and log the
+device name and caller so the offending driver shows up in dmesg.
+---
+--- a/drivers/char/misc.c
++++ b/drivers/char/misc.c
+@@ -180,10 +180,27 @@
+ 	dev_t dev;
+ 	int err = 0;
+ 
+-	INIT_LIST_HEAD(&misc->list);
++	struct miscdevice *m;
+ 
+ 	mutex_lock(&misc_mtx);
+ 
++	/*
++	 * nikel: a second misc_register() of a struct that is still on the
++	 * list used to INIT_LIST_HEAD() it before the -EBUSY check, turning
++	 * its node into a self-loop. Every later misc_open() of a minor
++	 * registered before it then spins forever with misc_mtx held.
++	 * Refuse the duplicate and name the caller instead.
++	 */
++	list_for_each_entry(m, &misc_list, list) {
++		if (m == misc) {
++			pr_err("misc: '%s' (minor %d) registered twice, caller %pS\n",
++			       misc->name, misc->minor, __builtin_return_address(0));
++			err = -EBUSY;
++			goto out;
++		}
++	}
++	INIT_LIST_HEAD(&misc->list);
++
+ 	if (misc->minor == MISC_DYNAMIC_MINOR) {
+ 		int i = find_first_zero_bit(misc_minors, DYNAMIC_MINORS);
+ 		if (i >= DYNAMIC_MINORS) {
