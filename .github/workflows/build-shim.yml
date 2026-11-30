@@ -12,12 +12,12 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - name: Build libnikelshim.so (NDK, API 28)
+      - name: Build libnikelshim.so (NDK, API 24, no RELR: libhybris linker ignores DT_ANDROID_RELR)
         run: |
-          CXX="$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android28-clang++"
+          CXX="$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android24-clang++"
           mkdir -p out
-          "$CXX" -O2 -fPIC -shared -static-libstdc++ -nostdlib++ -Wl,-soname,libnikelshim.so -o out/libnikelshim.so shim/nikelshim.cpp -ldl
-          "$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf" -d --dyn-syms out/libnikelshim.so | grep -E "NEEDED|SONAME|android_atomic|eglQuery"
+          "$CXX" -O2 -fPIC -shared -static-libstdc++ -nostdlib++ -Wl,-soname,libnikelshim.so -Wl,--pack-dyn-relocs=none -Wl,-z,nopack-relative-relocs -Wl,--hash-style=both -o out/libnikelshim.so shim/nikelshim.cpp -ldl
+          "$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf" -d -r --dyn-syms out/libnikelshim.so | grep -E "NEEDED|SONAME|android_atomic|eglQuery"
           sha256sum out/libnikelshim.so
           echo "SHIM_B64_BEGIN"; gzip -9c out/libnikelshim.so | base64 -w0; echo; echo "SHIM_B64_END"
       - uses: actions/upload-artifact@v4
