@@ -1,0 +1,84 @@
+From: SustemFox <SustemFox@users.noreply.github.com>
+Subject: [PATCH] nikel: ppm: DLPT policy off by default, HICA fixed at 4L_LL, no big-cluster cap
+
+Ubuntu Touch has no Android perfservice / power HAL driving PPM, so the
+Android defaults left the phone slow:
+
+- PPM_POLICY_DLPT applied the PBM CPU budget (306 mW) and capped the CPUs
+  at 481 MHz on the charger at 60%. Register it disabled; enable at
+  runtime with 'echo 5 1 > /proc/ppm/policy_status'. The 'dlpt policy is
+  not enabled!' message printed on every PBM round becomes ppm_dbg(DLPT).
+- HICA parked the device in LL_ONLY (4 slow cores). Start with the state
+  fixed to 4L_LL (L cluster root, LL and B still handed out by HPS);
+  'echo -1 > /proc/ppm/policy/hica_power_state' gives control back to
+  the HICA algorithm.
+- hica_is_limit_big_freq defaulted to 1 (B cluster capped at 1.5 GHz in
+  4LL_L/4L_LL). Default to 0; 'echo 1' to the proc file restores it.
+---
+diff --git a/drivers/misc/mediatek/base/power/ppm_v1/src/mt_ppm_policy_dlpt.c b/drivers/misc/mediatek/base/power/ppm_v1/src/mt_ppm_policy_dlpt.c
+index f69999c..94fc2f9 100644
+--- a/drivers/misc/mediatek/base/power/ppm_v1/src/mt_ppm_policy_dlpt.c
++++ b/drivers/misc/mediatek/base/power/ppm_v1/src/mt_ppm_policy_dlpt.c
+@@ -124,7 +124,8 @@ void mt_ppm_dlpt_set_limit_by_pbm(unsigned int limited_power)
+ 	ppm_lock(&dlpt_policy.lock);
+ 
+ 	if (!dlpt_policy.is_enabled) {
+-		ppm_warn("@%s: dlpt policy is not enabled!\n", __func__);
++		/* nikel: was ppm_warn, printed on every PBM round (~5/s) */
++		ppm_dbg(DLPT, "@%s: dlpt policy is not enabled!\n", __func__);
+ 		ppm_unlock(&dlpt_policy.lock);
+ 		goto end;
+ 	}
+@@ -339,7 +340,19 @@ static int __init ppm_dlpt_policy_init(void)
+ 
+ 	dlpt_mode = PPM_DLPT_DEFAULT_MODE;
+ 
+-	ppm_info("@%s: register %s done! dlpt mode = %d\n", __func__, dlpt_policy.name, dlpt_mode);
++	/*
++	 * nikel: start with the DLPT policy disabled. Under Ubuntu Touch it
++	 * capped the CPUs at ~300 mW (481 MHz) while on the charger at 60%,
++	 * because PBM handed the modem's budget to nobody. PBM itself and the
++	 * PMIC low-battery protection stay active. Re-enable at runtime with
++	 * echo 5 1 > /proc/ppm/policy_status
++	 */
++	ppm_lock(&dlpt_policy.lock);
++	dlpt_policy.is_enabled = false;
++	ppm_unlock(&dlpt_policy.lock);
++
++	ppm_info("@%s: register %s done! dlpt mode = %d (disabled by default on nikel)\n",
++		__func__, dlpt_policy.name, dlpt_mode);
+ 
+ out:
+ 	FUNC_EXIT(FUNC_LV_POLICY);
+diff --git a/drivers/misc/mediatek/base/power/ppm_v1/src/mt_ppm_policy_hica.c b/drivers/misc/mediatek/base/power/ppm_v1/src/mt_ppm_policy_hica.c
+index 1e412b2..2ab3aee 100644
+--- a/drivers/misc/mediatek/base/power/ppm_v1/src/mt_ppm_policy_hica.c
++++ b/drivers/misc/mediatek/base/power/ppm_v1/src/mt_ppm_policy_hica.c
+@@ -65,7 +65,17 @@
+ 	PROC_FOPS_RW(name)
+ 
+ 
++/*
++ * nikel: Ubuntu Touch has no Android perfservice/power HAL feeding HICA, and
++ * the algorithm parked the device in LL_ONLY (4 slow cores). Start with the
++ * state fixed to 4L_LL (L cluster as root, LL and B still available to HPS).
++ * echo -1 > /proc/ppm/policy/hica_power_state gives control back to HICA.
++ */
++#ifdef PPM_DISABLE_CLUSTER_MIGRATION
+ static enum ppm_power_state fix_power_state = PPM_POWER_STATE_NONE;
++#else
++static enum ppm_power_state fix_power_state = PPM_POWER_STATE_4L_LL;
++#endif
+ 
+ static void ppm_hica_reset_data_for_state(enum ppm_power_state new_state);
+ static void ppm_hica_update_limit_cb(enum ppm_power_state new_state);
+@@ -73,7 +83,8 @@ static void ppm_hica_status_change_cb(bool enable);
+ static void ppm_hica_mode_change_cb(enum ppm_mode mode);
+ 
+ #ifdef PPM_DEFAULT_LIMIT_B_FREQ
+-int hica_is_limit_big_freq = 1;
++/* nikel: do not cap the big cluster at 1.5 GHz by default */
++int hica_is_limit_big_freq;
+ int hica_limit_idx = -1;
+ #endif
+ 

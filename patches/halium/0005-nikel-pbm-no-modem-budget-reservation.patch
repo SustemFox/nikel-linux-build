@@ -1,0 +1,62 @@
+From: SustemFox <SustemFox@users.noreply.github.com>
+Subject: [PATCH] nikel: pbm: do not reserve the modem budget while the modem is off
+
+PBM starts with switch_md1 = 1 and loading_md1 = MD1_MAX_PW (3000 mW).
+Only the CCCI platform code clears it, via kicker_pbm_by_md(KR_MD1,
+false), when the modem goes down. Under Ubuntu Touch the modem never
+comes up, so the reservation stays forever and eats the whole DLPT
+budget (~1250 mW):
+
+  [PBM] (C/G)=2763,0 => (D/L/M1/M3/F/C/G)=1255,171,3000,0,0,300,0
+
+CPU then only gets the thermal lower bound (300 mW -> PPM caps the L
+cluster at 481 MHz) and GPU gets 1 mW (gpufreq OPP 6, 238 of 700 MHz).
+
+Start with MD1 off; cldma_platform.c (mt6797) still sets it to 1 when
+the modem actually powers on. Also demote the per-round budget line
+from pr_crit to pr_debug: it was ~10 lines/s from the pbm thread.
+/proc/pbm/pbm_debug still prints it on demand.
+---
+diff --git a/drivers/misc/mediatek/base/power/pbm_v1/mt_pbm.c b/drivers/misc/mediatek/base/power/pbm_v1/mt_pbm.c
+index 0487dac..1c1b366 100644
+--- a/drivers/misc/mediatek/base/power/pbm_v1/mt_pbm.c
++++ b/drivers/misc/mediatek/base/power/pbm_v1/mt_pbm.c
+@@ -75,7 +75,15 @@ static bool mt_pbm_debug;
+ #define BIT_CHECK(a, b) ((a) & (1<<(b)))
+ 
+ static struct hpf hpf_ctrl = {
+-	.switch_md1 = 1,
++	/*
++	 * nikel: the modem is never powered on under Ubuntu Touch, so nobody
++	 * ever calls kicker_pbm_by_md(KR_MD1, false) and MD1 kept its 3000 mW
++	 * worst-case reservation out of a ~1250 mW DLPT budget. CPU then got
++	 * only the thermal lower bound (300 mW -> 481 MHz) and GPU got 1 mW
++	 * (OPP 6, 238 MHz). Start with MD1 off: cldma_platform.c sets it to 1
++	 * through kicker_pbm_by_md() when the modem really powers on.
++	 */
++	.switch_md1 = 0,
+ 	.switch_md3 = 0,
+ 	.switch_gpu = 0,
+ 	.switch_flash = 0,
+@@ -89,8 +97,8 @@ static struct hpf hpf_ctrl = {
+ 
+ 	.loading_leakage = 0,
+ 	.loading_dlpt = 0,
+-	.loading_md1 = MD1_MAX_PW,
+-	.loading_md3 = MD3_MAX_PW,
++	.loading_md1 = 0,
++	.loading_md3 = 0,
+ 	.loading_cpu = 0,
+ 	.loading_gpu = 0,
+ 	.loading_flash = POWER_FLASH,	/* fixed */
+@@ -792,8 +800,9 @@ static void pbm_allocate_budget_manager(void)
+ 		pbm_debug("(C/G)=%d,%d => (D/L/M1/M3/F/C/G)=%d,%d,%d,%d,%d,%d,%d (Multi:%d),%d\n",
+ 			 cpu, gpu, dlpt, leakage, md1, md3, flash, tocpu, togpu, multiple, cpu_lower_bound);
+ 	} else {
++		/* nikel: was pbm_crit, printed ~10 lines/s from the pbm thread */
+ 		if ((cpu > tocpu) || (gpu > togpu))
+-			pbm_crit("(C/G)=%d,%d => (D/L/M1/M3/F/C/G)=%d,%d,%d,%d,%d,%d,%d (Multi:%d),%d\n",
++			pbm_info("(C/G)=%d,%d => (D/L/M1/M3/F/C/G)=%d,%d,%d,%d,%d,%d,%d (Multi:%d),%d\n",
+ 				 cpu, gpu, dlpt, leakage, md1, md3, flash, tocpu, togpu, multiple, cpu_lower_bound);
+ 	}
+ }

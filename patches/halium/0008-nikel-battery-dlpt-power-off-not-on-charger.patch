@@ -1,0 +1,47 @@
+From: SustemFox <SustemFox@users.noreply.github.com>
+Subject: [PATCH] nikel: battery: no DLPT reboot while charging, quiet the 10 s log
+
+DLPT_POWER_OFF_THD is 100 on mt6797, so the DLPT power-off check runs on
+every bat_thread pass (10 s) and printed '[DLPT_POWER_OFF_EN] run' each
+time at critical level. The check itself only fires after the PMIC
+reported Vbat < 3.1 V twice; then it calls kernel_restart().
+
+With a charger attached a load dip is not an empty battery, so skip the
+restart while charger_exist is set. The unplugged path is unchanged.
+Both status lines move to BAT_LOG_FULL (pr_debug).
+---
+diff --git a/drivers/power/mediatek/battery_common.c b/drivers/power/mediatek/battery_common.c
+index dc2a0e4..747b44b 100644
+--- a/drivers/power/mediatek/battery_common.c
++++ b/drivers/power/mediatek/battery_common.c
+@@ -2003,9 +2003,18 @@ static void battery_update(struct battery_data *bat_data)
+ 	if (bat_data->BAT_CAPACITY <= DLPT_POWER_OFF_THD) {
+ 		static signed char cnt;
+ 
+-		battery_log(BAT_LOG_CRTI, "[DLPT_POWER_OFF_EN] run\n");
+-
+-		if (dlpt_check_power_off() == 1) {
++		/* nikel: THD is 100, so this ran (and printed) every 10 s */
++		battery_log(BAT_LOG_FULL, "[DLPT_POWER_OFF_EN] run\n");
++
++		/*
++		 * nikel: dlpt_check_power_off() only reports the PMIC low-battery
++		 * (< 3.1 V) interrupt seen twice. With a charger attached, Vbat
++		 * dips under load are not an empty battery, so do not restart
++		 * the system then; the normal low-SOC shutdown still applies.
++		 */
++		if (BMT_status.charger_exist == KAL_TRUE) {
++			cnt = 0;
++		} else if (dlpt_check_power_off() == 1) {
+ 			bat_data->BAT_CAPACITY = 0;
+ 			cnt++;
+ 			battery_log(BAT_LOG_CRTI, "[DLPT_POWER_OFF_EN] SOC=%d to power off\n",
+@@ -2016,7 +2025,7 @@ static void battery_update(struct battery_data *bat_data)
+ 		} else
+ 			cnt = 0;
+ 	} else {
+-		battery_log(BAT_LOG_CRTI, "[DLPT_POWER_OFF_EN] disable(%d)\n",
++		battery_log(BAT_LOG_FULL, "[DLPT_POWER_OFF_EN] disable(%d)\n",
+ 			    bat_data->BAT_CAPACITY);
+ 	}
+ #endif

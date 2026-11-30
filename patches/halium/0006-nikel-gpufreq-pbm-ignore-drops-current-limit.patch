@@ -1,0 +1,51 @@
+From: SustemFox <SustemFox@users.noreply.github.com>
+Subject: [PATCH] nikel: gpufreq: drop the PBM limit when PBM is ignored, fix the proc label
+
+echo 1 > /proc/gpufreq/gpufreq_limited_pbm_ignore only stopped future
+PBM updates. A limit that was already set (OPP 6, 238 MHz) stayed in
+mt_gpufreq_pbm_limited_index forever, so the knob looked like it did
+nothing. Reset the limit and notify the GPU DVFS side when switching
+to ignore.
+
+Reading the same file printed "g_limited_oc_ignore_state = N" (the
+label of the OC knob, copy-paste) while showing the PBM ignore state,
+which made it look like the write went to the wrong handler. The write
+handler itself was correct; only the label is fixed.
+---
+diff --git a/drivers/misc/mediatek/base/power/mt6797/mt_gpufreq.c b/drivers/misc/mediatek/base/power/mt6797/mt_gpufreq.c
+index 7c2dfa9..704a32e 100644
+--- a/drivers/misc/mediatek/base/power/mt6797/mt_gpufreq.c
++++ b/drivers/misc/mediatek/base/power/mt6797/mt_gpufreq.c
+@@ -3290,7 +3290,8 @@ static ssize_t mt_gpufreq_limited_thermal_ignore_proc_write(struct file *file,
+  *****************************/
+ static int mt_gpufreq_limited_pbm_ignore_proc_show(struct seq_file *m, void *v)
+ {
+-	seq_printf(m, "g_limited_max_id = %d, g_limited_oc_ignore_state = %d\n", g_limited_max_id,
++	/* nikel: this used to print the label "g_limited_oc_ignore_state" */
++	seq_printf(m, "g_limited_max_id = %d, g_limited_pbm_ignore_state = %d\n", g_limited_max_id,
+ 		   g_limited_pbm_ignore_state);
+ 
+ 	return 0;
+@@ -3306,9 +3307,20 @@ static ssize_t mt_gpufreq_limited_pbm_ignore_proc_write(struct file *file,
+ 	unsigned int ignore = 0;
+ 
+ 	if (kstrtouint_from_user(buffer, count, 0, &ignore) == 0) {
+-		if (ignore == 1)
++		if (ignore == 1) {
++			/*
++			 * nikel: ignoring PBM used to only stop future updates and left
++			 * the limit that was already set (OPP 6, 238 MHz) in place
++			 * forever. Drop it so the GPU can clock up again.
++			 */
++			mutex_lock(&mt_gpufreq_power_lock);
+ 			g_limited_pbm_ignore_state = true;
+-		else if (ignore == 0)
++			mt_gpufreq_pbm_limited_gpu_power = 0;
++			mt_gpufreq_pbm_limited_index = 0;
++			if (NULL != g_pGpufreq_power_limit_notify)
++				g_pGpufreq_power_limit_notify(0);
++			mutex_unlock(&mt_gpufreq_power_lock);
++		} else if (ignore == 0)
+ 			g_limited_pbm_ignore_state = false;
+ 		else
+ 			gpufreq_warn
