@@ -1,0 +1,25 @@
+name: build-nikel-shim
+# Tiny bionic arm64 shim for Android 7 vendor blobs on the Android 9 GSI (see shim/).
+on:
+  push:
+    branches: [ut-nikel]
+    paths: ["shim/**", ".github/workflows/build-shim.yml"]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build libnikelshim.so (NDK, API 28)
+        run: |
+          CXX="$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android28-clang++"
+          mkdir -p out
+          "$CXX" -O2 -fPIC -shared -static-libstdc++ -nostdlib++ -Wl,-soname,libnikelshim.so -o out/libnikelshim.so shim/nikelshim.cpp -ldl
+          "$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf" -d --dyn-syms out/libnikelshim.so | grep -E "NEEDED|SONAME|android_atomic|eglQuery"
+          sha256sum out/libnikelshim.so
+      - uses: actions/upload-artifact@v4
+        with:
+          name: libnikelshim
+          path: out/libnikelshim.so
