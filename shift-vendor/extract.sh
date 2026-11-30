@@ -30,8 +30,11 @@ echo "== bin"; ls v/bin/hw 2>/dev/null | head -60
 mkdir -p s && sudo mount -o ro,loop system.img s
 SR=s; [ -d s/system/lib64 ] && SR=s/system
 echo "== vndk-sp"; ls $SR/lib64/vndk-sp | head -60
-mkdir -p vndksp/lib64 vndksp/lib
+mkdir -p vndksp/lib64 vndksp/lib vndksp/vndk/lib64 vndksp/vndk/lib
 sudo cp -a $SR/lib64/vndk-sp/. vndksp/lib64/; sudo cp -a $SR/lib/vndk-sp/. vndksp/lib/
+# full 8.1 VNDK too (HIDL interface libs such as android.hardware.power@1.0)
+sudo cp -a $SR/lib64/vndk/. vndksp/vndk/lib64/; sudo cp -a $SR/lib/vndk/. vndksp/vndk/lib/
+echo "== vndk count"; ls vndksp/vndk/lib64 | wc -l
 sudo tar -C v -cf - . | zstd -19 -T0 > "../$OUT/shift6m-vendor.tar.zst"
 sudo tar -C vndksp -cf - . | zstd -19 -T0 > "../$OUT/shift6m-vndk-sp.tar.zst"
 ls -la "../$OUT"
