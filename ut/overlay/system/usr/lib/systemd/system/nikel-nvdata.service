@@ -1,0 +1,18 @@
+[Unit]
+Description=nikel: mount MTK nvcfg/nvdata/protect partitions into /android/vendor
+# Android's mount_all never runs under Halium, so /vendor/nvdata stayed empty:
+# nvram_daemon never set service.nvram_init, which left Bluetooth without its
+# address (hci0 unconfigured, bluetoothd sees no controller) and the modem
+# without calibration/IMEI. Same mounts as vendor/etc/fstab.mt6797.
+DefaultDependencies=no
+After=nikel-vendor.service local-fs.target
+Requires=nikel-vendor.service
+Before=lxc-android-config.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/libexec/nikel/nvdata-mounts.sh
+
+[Install]
+WantedBy=lxc-android-config.service
