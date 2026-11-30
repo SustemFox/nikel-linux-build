@@ -1,0 +1,27 @@
+From: nikel port <nikel@localhost>
+Subject: [PATCH] Bluetooth: don't query MWS transport config (breaks MT6797 init)
+
+With bluebinder (vhci) the MTK combo BT reports Get MWS Transport Layer
+Configuration as supported but returns status 0x02. In 3.18 any failure in
+hci_init4_req aborts hci_power_on, HCI_SETUP is never cleared, so mgmt
+never lists hci0: bluetoothd sees no controller, "hciconfig hci0 up" fails.
+Observed with btmon on device: #63 Get MWS Transport Layer Config ->
+Status: Unknown Connection Identifier (0x02), then nothing.
+---
+--- a/net/bluetooth/hci_core.c
++++ b/net/bluetooth/hci_core.c
+@@ -1746,9 +1746,11 @@
+ 	if (hdev->commands[29] & 0x20)
+ 		hci_req_add(req, HCI_OP_READ_LOCAL_CODECS, 0, NULL);
+ 
+-	/* Get MWS transport configuration if the HCI command is supported */
+-	if (hdev->commands[30] & 0x08)
+-		hci_req_add(req, HCI_OP_GET_MWS_TRANSPORT_CONFIG, 0, NULL);
++	/* Get MWS transport configuration: skipped. The MT6797 combo chip
++	 * behind bluebinder advertises it but answers 0x02, which aborts
++	 * init4 and leaves hci0 stuck in HCI_SETUP (no mgmt index).
++	 * The result is never used by this kernel anyway.
++	 */
+ 
+ 	/* Check for Synchronization Train support */
+ 	if (lmp_sync_train_capable(hdev))
