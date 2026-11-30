@@ -1,14 +1,21 @@
 [Unit]
-Description=nikel: keep the root filesystem writable (apt works without remount)
-# Ubuntu Touch mounts / read-write on the next boot when /userdata/.writable_image exists.
-# Set NIKEL_WRITABLE=0 in /etc/default/nikel-writable to stop creating it.
-ConditionPathExists=!/userdata/.writable_image
+Description=nikel: remount / read-write (fstab pins it to ro)
+# /etc/fstab on this port hardcodes "rootfs defaults,ro" for /, and
+# systemd-remount-fs.service re-applies that on every boot. The
+# /userdata/.writable_image marker does NOT help here: it exists, yet / still
+# comes up read-only, because the fstab line wins.
+# So do the remount explicitly, after systemd-remount-fs has done its pass.
+# Off by default (official-port behaviour): set NIKEL_WRITABLE=1 in
+# /etc/default/nikel-writable to turn it on.
+After=systemd-remount-fs.service local-fs.target
 RequiresMountsFor=/userdata
 
 [Service]
 Type=oneshot
+RemainAfterExit=yes
 EnvironmentFile=-/etc/default/nikel-writable
-ExecStart=/bin/sh -c '[ "${NIKEL_WRITABLE:-1}" = 0 ] || touch /userdata/.writable_image'
+ExecStart=/bin/sh -c '[ "${NIKEL_WRITABLE:-1}" = 0 ] || /bin/mount -o remount,rw /'
 
 [Install]
 WantedBy=multi-user.target
+

@@ -1,0 +1,4 @@
+# 1 = remount / read-write at boot (apt straight into the system).
+# 0 = keep / read-only like official Ubuntu Touch ports; install software in a
+#     Libertine container instead (libertine-container-manager).
+NIKEL_WRITABLE=0
