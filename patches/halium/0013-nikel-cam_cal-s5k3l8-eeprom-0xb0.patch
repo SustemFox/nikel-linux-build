@@ -1,0 +1,57 @@
+From: nikel port <nikel@localhost>
+Subject: [PATCH] cam_cal: read the S5K3L8 module EEPROM at 0xB0 on nikel
+
+nikel's rear module (S5K3L8, i2c-2 0x2D) has an EEPROM at 7-bit 0x58
+(8-bit 0xB0), found by an i2c scan with the camera open. Bytes 1..4 are
+ff 00 0b 01 = 0x010b00ff, the standard MTK single-format layout id, the
+same id the nikel kernel tree by Ruben1863 checks for.
+
+The generic (non-SHIFT) list had no S5K3L8 entry, so with CAM_CAL on the
+HAL got "can't open CAM_CAL" and zero pregain (09ea0a3). Add the entry
+with a check that reads 4 bytes at addr 1, as the standard MTK check does.
+The kernel only passes bytes through; the stock HAL parses the layout.
+---
+diff --git a/drivers/misc/mediatek/cam_cal/src/cam_cal_list.c b/drivers/misc/mediatek/cam_cal/src/cam_cal_list.c
+index b2d6786..6cf7c79 100644
+--- a/drivers/misc/mediatek/cam_cal/src/cam_cal_list.c
++++ b/drivers/misc/mediatek/cam_cal/src/cam_cal_list.c
+@@ -81,6 +81,8 @@ stCAM_CAL_LIST_STRUCT g_camCalList[] = {
+ 	{S5K3L8_SENSOR_ID, 0xB0, CMD_BRCB032GWZ, cam_cal_check_mtk_cid},
+ 	{S5K3L8_SENSOR_ID_ZK, 0xA0, CMD_AUTO, cam_cal_check_mtk_cid},
+ #else
++	/* nikel: S5K3L8 module EEPROM at 8-bit 0xB0 on bus 2, MTK header 0x010b00ff at addr 1 */
++	{S5K3L8_SENSOR_ID, 0xB0, CMD_BRCB032GWZ, cam_cal_check_nikel_cid},
+ 	{OV23850_SENSOR_ID, 0xA0, CMD_AUTO, cam_cal_check_mtk_cid},
+ 	{OV23850_SENSOR_ID, 0xA8, CMD_AUTO, cam_cal_check_mtk_cid},
+ 	{S5K3M2_SENSOR_ID, 0xA0, CMD_BRCB032GWZ, cam_cal_check_mtk_cid},
+@@ -155,6 +157,18 @@ unsigned int cam_cal_check_mtk_cid(struct i2c_client *client, cam_cal_cmd_func r
+ 	return ret;
+ }
+ 
++/* Standard MTK check: 4 bytes at addr 1 must be the single-format layout id. */
++unsigned int cam_cal_check_nikel_cid(struct i2c_client *client, cam_cal_cmd_func readCamCalData)
++{
++	unsigned int calibrationID = 0;
++
++	if (readCamCalData == NULL)
++		return 0;
++	readCamCalData(client, 1, (unsigned char *)&calibrationID, 4);
++	pr_info(PFX "nikel cid 0x%x at 0x%x\n", calibrationID, client->addr);
++	return calibrationID == 0x010b00ff;
++}
++
+ unsigned int cam_cal_check_double_eeprom(struct i2c_client *client, cam_cal_cmd_func readCamCalData)
+ {
+ 	unsigned int calibrationID = 0, ret = 0;
+diff --git a/drivers/misc/mediatek/cam_cal/src/cam_cal_list.h b/drivers/misc/mediatek/cam_cal/src/cam_cal_list.h
+index e74e41c..d2a7c97 100644
+--- a/drivers/misc/mediatek/cam_cal/src/cam_cal_list.h
++++ b/drivers/misc/mediatek/cam_cal/src/cam_cal_list.h
+@@ -71,6 +71,7 @@ typedef struct {
+ unsigned int cam_cal_get_sensor_list(stCAM_CAL_LIST_STRUCT **ppCamcalList);
+ unsigned int cam_cal_get_func_list(stCAM_CAL_FUNC_STRUCT **ppCamcalFuncList);
+ unsigned int cam_cal_check_mtk_cid(struct i2c_client *client, cam_cal_cmd_func readCamCalData);
++unsigned int cam_cal_check_nikel_cid(struct i2c_client *client, cam_cal_cmd_func readCamCalData);
+ unsigned int cam_cal_check_double_eeprom(struct i2c_client *client,
+ 	cam_cal_cmd_func readCamCalData);
+ 
