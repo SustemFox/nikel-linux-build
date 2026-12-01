@@ -1,0 +1,28 @@
+[Unit]
+Description=nikel: camera workarounds (no 3A calibration in NVRAM)
+# The NVRAM sections on nikel were written by los 15.1 and do not match the
+# SHIFT6m 8.1 vendor's LID layout, so nvram_daemon aborts with
+# "Total nvram Lid number is error" and never expands AllFile into
+# /vendor/nvdata/APCFG/APRDEB/*. Result: no CAMERA_3A / CAMERA_SHADING.
+#
+# Consequences without the workaround:
+#   setIspPregain(): R = 0, G = 0, B = 0     -> black frames
+#   tsfSetRatoTblChg Error(0x80000005)      -> no shading table
+#   Hal3ARawImp::postCommand -> abort()      -> camerahalserver dies
+#   DEAD_OBJECT for the client              -> empty viewfinder
+#
+# With LSC disabled the 3A engine no longer tries to apply the missing
+# shading tables, and the preview works: dim and noisy, but a real image.
+# Full quality needs the calibration data itself - see docs/camera-diagnosis.md
+# and issue #2.
+After=local-fs.target
+Before=lxc@android.service
+RequiresMountsFor=/userdata
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/sh -c 'P="lxc-attach -n android -- /system/bin/setprop"; $P debug.lsc_mgr.enable 0; $P debug.lsc_mgr.manual_tsf 0; $P persist.debug.lsc_mgr.enable 0'
+
+[Install]
+WantedBy=multi-user.target

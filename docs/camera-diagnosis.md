@@ -270,3 +270,65 @@ ls -la /userdata/nv-backup-20261130/
 /userdata/boot-pre-5e9f082.img
 /userdata/nv-backup-20261130/{nvcfg,nvdata,nvram,proinfo,protect1,protect2}.img
 ```
+
+---
+
+## ОБХОД НАЙДЕН И РАБОТАЕТ: отключить LSC
+
+`nikel-camera-fixups.service` ставит три пропса **до** старта контейнера:
+
+```
+debug.lsc_mgr.enable = 0
+debug.lsc_mgr.manual_tsf = 0
+persist.debug.lsc_mgr.enable = 0
+```
+
+С ними 3A-движок перестаёт применять отсутствующие таблицы затенения, и
+**превью работает**: видно изображение с камеры (проверено на телефоне,
+кадр снят через `mirscreencast`). Картинка тёмная и шумная — это и есть
+отсутствие калибровки, но она настоящая.
+
+До обхода:
+
+```
+E/isp_mgr_rpg: setIspPregain(): R = 0, G = 0, B = 0
+E/tsf_rto2: [tsfSetRatoTblChg] Error(0x80000005)
+F/DEBUG: Hal3ARawImp::postCommand -> abort()   (3A-движок)
+F/HidlStatus: DEAD_OBJECT
+```
+
+После обхода — падений нет, `camerahalserver` живёт стабильно.
+
+Обход **переживает перезагрузку**: `/etc/systemd/system` на устройстве это
+bind-mount `/userdata/system-data/etc/systemd/system`, то есть persistent.
+Проверено ребутом.
+
+### Установка вручную (если оверлей ещё не в образе)
+
+```bash
+sudo tee /etc/systemd/system/nikel-camera-fixups.service >/dev/null <<'EOF'
+[Unit]
+Description=nikel: camera workarounds (no 3A calibration in NVRAM)
+After=local-fs.target
+Before=lxc@android.service
+RequiresMountsFor=/userdata
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/sh -c 'P="lxc-attach -n android -- /system/bin/setprop"; $P debug.lsc_mgr.enable 0; $P debug.lsc_mgr.manual_tsf 0; $P persist.debug.lsc_mgr.enable 0'
+
+[Install]
+WantedBy=multi-user.target
+EOF
+sudo systemctl daemon-reload
+sudo systemctl enable nikel-camera-fixups.service
+sudo systemctl start nikel-camera-fixups.service
+```
+
+### Что осталось
+
+Обход убирает аварийное падение, но не даёт нормального качества:
+нужна сама калибровка 3A/shading/ISP. Пути — в разделе «Направления
+решения» выше; главный кандидат — стоковый vendor nikel или прошивка
+Android 9+ под nikel, где HAL и NVRAM согласованы между собой.
