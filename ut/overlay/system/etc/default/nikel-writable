@@ -1,4 +1,21 @@
 # 1 = remount / read-write at boot (apt straight into the system).
 # 0 = keep / read-only like official Ubuntu Touch ports; install software in a
 #     Libertine container instead (libertine-container-manager).
-NIKEL_WRITABLE=0
+#
+# Set to 1: `sudo apt install` did not work at all with 0. The symptom is
+# misleading - apt prints a normal plan ("will install 1 new package") and then
+# silently does nothing, because / is mounted ro and there is nowhere to write.
+# `apt-get install --dry-run` looks fine, which makes it look like an apt
+# problem rather than a filesystem one.
+#
+# Why ro in the first place: /etc/fstab in this port has
+#   /dev/root  /  rootfs  defaults,ro  0 0
+# and systemd-remount-fs re-applies that on every boot, so /userdata/ubuntu.img
+# (loop0, 7.9 GB) always comes up read-only. nikel-writable.service exists to
+# remount it rw afterwards; this file is its switch.
+#
+# Verified: after a reboot / is rw, /usr is writable, `apt install htop` and
+# `apt install tmux` both work and survive, and the changes land inside
+# /userdata/ubuntu.img (so they persist, but they also means the 3.5 GB free
+# space on / is what you are spending).
+NIKEL_WRITABLE=1
