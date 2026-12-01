@@ -193,3 +193,10 @@ CONFIG_RFKILL_REGULATOR=y
 # toggles when the camera powers up. hal_kpd then reports KEY_RESTART held and
 # systemd-logind powers the phone off ~8 s after the camera starts.
 # CONFIG_MTK_MRDUMP_KEY is not set
+
+# Camera OTP/EEPROM: the stock HAL (CamCal) opens /dev/CAM_CAL_DRV for the
+# S5K3L8 shading/AWB calibration. Without it LSC/TSF gets a 0x0 grid and
+# libcamalgo TsfCore crashes camerahalserver (worked around at runtime with
+# debug.lsc_mgr.enable=0, which kills colour/shading quality).
+# cam_cal_list.c already lists S5K3L8 (0xB0 BRCB032GWZ and 0xA0).
+CONFIG_MTK_CAM_CAL=y
