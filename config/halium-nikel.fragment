@@ -219,3 +219,9 @@ CONFIG_RFKILL_REGULATOR=y
 # If OTP is ever wanted, the route is dummy_eeprom or the NVRAM path, not this.
 # CONFIG_MTK_CAM_CAL is not set
 # CONFIG_CUSTOM_KERNEL_CAM_CAL_DRV is not set
+
+# I2C userspace access (/dev/i2c-N) for read-only diagnostics with i2c-tools,
+# e.g. checking whether a camera EEPROM answers at 7-bit 0x50/0x58 on bus 2
+# while the camera is open. The /sys/bus/i2c/devices list only shows the
+# device-tree stubs (2-0036 camera_main, 2-0072 camera_main_af), not a scan.
+CONFIG_I2C_CHARDEV=y
