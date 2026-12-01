@@ -17,10 +17,19 @@ jobs:
       - uses: actions/checkout@v4
       - run: sudo apt-get -qq update && sudo apt-get -qq install -y brotli zstd android-sdk-libsparse-utils >/dev/null
       - run: bash shift-vendor/extract.sh "$OTA_URL" out
+      - name: Pack TWRP vendor zip
+        run: |
+          set -e
+          mkdir -p vz && cp -r shift-vendor/twrp-zip/. vz/
+          zstd -dc out/shift6m-vendor.tar.zst     | gzip -6 > vz/vendor.tar.gz
+          zstd -dc out/shift6m-vndk-sp.tar.zst    | gzip -6 > vz/vndk.tar.gz
+          zstd -dc out/shift6m-system-cam.tar.zst | gzip -6 > vz/syscam.tar.gz
+          (cd vz && zip -0 -r ../out/shift6m-vendor-twrp.zip META-INF vendor.tar.gz vndk.tar.gz syscam.tar.gz)
+          ls -l out
       - name: Publish release asset
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           TAG=shift6m-vendor-${{ github.run_id }}
-          gh release create "$TAG" out/shift6m-vendor.tar.zst out/shift6m-vndk-sp.tar.zst out/shift6m-system-cam.tar.zst --target "$GITHUB_SHA" --prerelease \
-            --title "$TAG" --notes "/vendor из $OTA_URL (для nikel Halium 9). Не прошивать, только для /android/vendor."
+          gh release create "$TAG" out/shift6m-vendor.tar.zst out/shift6m-vndk-sp.tar.zst out/shift6m-system-cam.tar.zst out/shift6m-vendor-twrp.zip --target "$GITHUB_SHA" --prerelease \
+            --title "$TAG" --notes "/vendor из $OTA_URL (для nikel Halium 9). shift6m-vendor-twrp.zip — прошить в TWRP после ut-nikel-twrp zip (см. docs/INSTALL.md). tar.zst — для ручной установки."

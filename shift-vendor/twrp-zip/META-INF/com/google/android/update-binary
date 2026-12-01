@@ -1,0 +1,37 @@
+#!/sbin/sh
+# SHIFT6m 8.1 vendor for Ubuntu Touch on nikel: unpacks vendor, VNDK and the
+# camera libs into /data (= /userdata in UT), the same as docs/INSTALL.md step 2.
+# Safe to re-flash: old copies are replaced.
+OUTFD=$2
+ZIP=$3
+ui() { echo "ui_print $1" >&$OUTFD; echo "ui_print" >&$OUTFD; }
+die() { ui "ОШИБКА: $1"; exit 1; }
+
+ui "== SHIFT6m vendor для UT nikel =="
+mount /data 2>/dev/null
+grep -q " /data " /proc/mounts || die "не удалось смонтировать /data"
+cd /data || die "нет /data"
+
+x() { # $1 = file in zip, $2 = target dir
+  ui "Распаковка $1 -> /data/$2"
+  rm -rf "/data/$2"; mkdir -p "/data/$2"
+  unzip -p "$ZIP" "$1" | tar -xzpf - -C "/data/$2" || die "распаковка $1 не удалась"
+}
+x vendor.tar.gz shift-vendor
+x vndk.tar.gz   shift-vndk-sp
+rm -rf /data/shift-vndk26
+mv /data/shift-vndk-sp/vndk /data/shift-vndk26 || die "нет vndk/ в vndk.tar.gz"
+x syscam.tar.gz nikel-syscam
+
+ui "hidl.memory 8.1 -> shift-vendor/lib*/hw"
+for a in lib64 lib; do
+  mkdir -p /data/shift-vendor/$a/hw
+  cp -p /data/nikel-syscam/$a/hw/android.hidl.memory@1.0-impl.so /data/shift-vendor/$a/hw/ \
+    || die "нет $a/hw/android.hidl.memory@1.0-impl.so"
+done
+
+[ -f /data/shift-vendor/lib64/egl/libGLES_mali.so ] || die "нет libGLES_mali.so"
+[ -d /data/shift-vndk-sp/lib64 ] && [ -d /data/shift-vndk26/lib64 ] || die "VNDK неполный"
+sync
+ui "Готово. Можно перезагружаться."
+exit 0

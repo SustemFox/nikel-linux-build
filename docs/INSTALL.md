@@ -5,10 +5,10 @@
 
 ## Что нужно
 - Телефон с разблокированным загрузчиком и TWRP.
-- ПК с `adb` и `zstd` (Linux: `apt install adb zstd`; Windows: `zstd.exe` с github.com/facebook/zstd/releases).
+- Для ручного способа: ПК с `adb` и `zstd` (Linux: `apt install adb zstd`; Windows: `zstd.exe` с github.com/facebook/zstd/releases).
 - Последние релизы (вкладка Releases):
   - `ut-nikel-<run>-rN` → `ut-nikel-twrp-<run>.zip` (полный) или `ut-nikel-bootonly-<run>.zip` (только boot, если rootfs уже стоит);
-  - `shift6m-vendor-<run>` (новее 2026-12-02, с hidl.memory) → `shift6m-vendor.tar.zst`, `shift6m-vndk-sp.tar.zst`, `shift6m-system-cam.tar.zst`.
+  - `shift6m-vendor-<run>` (новее 2026-12-02) → `shift6m-vendor-twrp.zip` (автоматически) или три `*.tar.zst` (вручную).
 
 Внимание: полный zip перезаписывает `/data/ubuntu.img` — всё, что было настроено внутри Ubuntu, пропадёт. `/data/media` (внутренняя память) не трогается.
 
@@ -17,7 +17,13 @@
    Zip сам делает бэкап boot в `/sdcard/ut-nikel-boot-backup.img`, кладёт `/data/ubuntu.img` и шьёт boot.
 2. Пока не перезагружайтесь — дальше vendor.
 
-## 2. Vendor SHIFT6m (TWRP, по adb)
+## 2а. Vendor — автоматически (рекомендуется)
+Сразу после шага 1, в том же TWRP: Install → `shift6m-vendor-twrp.zip`.
+Он раскладывает vendor, VNDK и hidl.memory по `/data` и в конце пишет «Готово». ПК не нужен.
+Повторная прошивка безопасна (старые копии заменяются).
+
+## 2б. Vendor — вручную (TWRP, по adb)
+То же самое руками, если zip не сработал.
 На ПК распакуйте zstd в обычный tar (в TWRP zstd обычно нет):
 ```
 zstd -d shift6m-vendor.tar.zst     -o vendor.tar
