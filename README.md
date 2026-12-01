@@ -1,94 +1,41 @@
-> **Подробности и история → [HANDOFF.md](HANDOFF.md)**
+# nikel-linux-build
 
-## Статус на 2026-12-01 (ветка ut-nikel, 51d10c0)
+Ubuntu Touch 24.04 (Halium 9) для Redmi Note 4X MTK (Xiaomi nikel, MT6797 / Helio X20).
+Сборка только в GitHub Actions. Подробная история — [HANDOFF.md](HANDOFF.md).
+
+## Статус на 2026-12-01 (ветка ut-nikel, 3ec3845)
 
 | Что | Состояние |
 |---|---|
-| Загрузка Ubuntu Touch 24.04 (Halium 9, ядро SHIFT 4.4) | работает, доходит до graphical.target (~1 мин 33 с, причина роста не разобрана) |
-| Графический интерфейс Lomiri | работает (vendor SHIFT6m 8.1 + VNDK 8.1) |
-| Дисплей, тач, подсветка | работает |
-| Wi-Fi | работает (wmt → wlan0) |
-| USB-сеть (RNDIS) + SSH | работает, `nikel-usbnet` как simple-служба |
-| Libertine (контейнер noble, apt) | работает |
-| Медиакодеки (mediacodec, OMX из 8.1) | служба запущена; аппаратное декодирование не проверено |
-| Модем / RIL | ril_0/ril_1 Online, без SIM звонки не проверены |
-| Bluetooth | hci0 поднимается (патч MWS), с устройством не проверено |
-| NVRAM | монтируется `nikel-nvdata.service` |
+| Загрузка UT 24.04 (ядро SHIFT 3.18 halium-9.0) | работает |
+| Lomiri, дисплей, тач, подсветка | работает |
+| Wi‑Fi, USB-сеть (RNDIS) + SSH | работает |
+| Libertine | работает |
+| Модем / RIL | ril_0/ril_1 Online, звонки не проверены |
+| Bluetooth | hci0 поднимается, с устройством не проверено |
+| Камера задняя (S5K3L8) | превью есть, качество плохое: нет OTP (CAM_CAL включён в 3ec3845, не проверен), нет автофокуса |
+| Камера фронтальная | не определяется |
 | Отпечаток (FPC1145) | не работает, biometryd замаскирован |
-| Звук, камера, GPS, NFC, SD/OTG | не проверены |
+| Звук, GPS, NFC, SD/OTG | не проверены |
 | apparmor.service | failed, не разобран |
 
-Обновление системы — новым rootfs/boot из GitHub Actions (TWRP-zip), OTA нет.
+### Камера — что сделано
+- `CONFIG_MTK_MRDUMP_KEY` выключен (550db1b): EINT29 = GPIO29 (PDN sub-камеры) вызывал KEY_RESTART и выключение.
+- `android.hidl.memory@1.0-impl.so` 8.1 из OTA SHIFT6m → `/android/vendor/lib{,64}/hw/` (Pie-версия падала на ABI libc++). Пока положено вручную, в образ не внесено.
+- Runtime-обход до проверки CAM_CAL: `setprop debug.lsc_mgr.enable 0`, `debug.lsc_mgr.manual_tsf 0` (иначе HAL падает в TsfCore).
 
-# nikel-linux-build
+## Источники
 
-Сборка Linux для Redmi Note 4X (Xiaomi nikel, MediaTek MT6797 / Helio X20).
+| Что | Откуда | Куда |
+|---|---|---|
+| Ядро | UBports `kernel-shift-mt6797`, ветка halium-9.0 — https://gitlab.com/ubports/porting/community-ports/android9/shift6m/kernel-shift-mt6797.git | boot.img (`build-ut.yml`) |
+| Конфиг ядра | `config/halium-nikel.fragment` (этот репо) поверх defconfig SHIFT | ядро |
+| Оверлей nikel (DT, LCM и т.п.) | https://github.com/burnutec/Redmi-Note-4-nikel-on-Lineage-Os-15.1 | ядро |
+| Тулчейн | AOSP `aarch64-linux-android-4.9` (pie-release), Linaro 6.3.1 (rockchip-android) | сборка ядра |
+| Проверка конфига | Halium `check-kernel-config` (halium-boot, halium-9.0) | CI |
+| Vendor + VNDK 8.1 | OTA SHIFT6m `SHIFT6M.SOS.2.1.L.20250221-RELEASE-LIGHT-OTA.zip` (https://downloads.shiftphones.com/builds/) через `shift-vendor/extract.sh` (payload_dumper vm03, sdat2img xpirt) | `/var/lib/lxc/android/vendor`, `vndk-sp-26` |
+| Rootfs UT | UBports 24.04 (`build-ut.yml`, вход rootfs) | system |
+| AppArmor | `ubports/apparmor-backports-ut` | rootfs |
+| mkbootimg | AOSP `platform/system/tools/mkbootimg` | boot.img |
 
-Репозиторий **не хранит исходники ядра** — workflow сам клонирует публичные деревья.
-Здесь лежат только workflow, скрипты и конфиги.
-
-| Workflow | Что делает |
-|---|---|
-| `build-3.18.yml` | downstream 3.18.22 (`Ruben1863/android_kernel_xiaomi_nikel`) + тулчейн `aarch64-linux-android-4.9` → `Image.gz-dtb`, dtb |
-| `build-mainline.yml` | upstream `torvalds/linux` + fragment `config/mainline-nikel.fragment` → `Image`, dtb |
-| `build-initramfs.yml` | Alpine minirootfs (aarch64) + `init` → `initramfs.cpio.gz` (пользовательское пространство) |
-
-## Запуск из терминала
-
-```bash
-S=~/skills/github/scripts
-sh $S/gh.sh runs SustemFox/nikel-linux-build                  # список запусков
-sh $S/gh.sh run  SustemFox/nikel-linux-build <id>            # статус
-sh $S/gh.sh logs SustemFox/nikel-linux-build <id>           # лог
-sh $S/gh.sh artifact SustemFox/nikel-linux-build <id> ./out  # забрать артефакты
-```
-
-## Самопочинка сборки
-
-Дерево MediaTek 3.18 собрано ALPS-ом, где `-I` заданы вручную в каждом Makefile,
-и часть vendor-заголовков не резолвится. Workflow чинит это сам:
-
-1. `make -k` — не останавливается на первой ошибке, показывает все отсутствующие заголовки;
-2. `scripts/fix-from-build-log.py` разбирает `build.log`, определяет каталог сборки
-   (префикс до `/./` в пути `.o`) и дописывает недостающий `-I` в нужный Makefile;
-3. пересборка — до 40 итераций.
-
-Исходники ядра не правятся — меняются только Makefile'ы.
-
-## Установка на телефон
-
-Итоговый файл — `boot.img` (Android boot image, ~16 МБ), прошивается в раздел `/boot`.
-
-Состав:
-
-| Часть boot.img | Источник |
-|---|---|
-| `kernel` | наша сборка `Image.gz-dtb` |
-| `kernel_dtb` | стоковый dtb (не трогаем — соответствует рабочему железу) |
-| `ramdisk.cpio` | наш Linux initramfs (Alpine + busybox) |
-| header | cmdline для Linux: `console=ttyMT0,921600n1 root=/dev/ram0 rootwait` |
-
-Пересборка на телефоне (root + `magiskboot`):
-
-```bash
-magiskboot unpack -h boot-stock.img     # в /data/local/tmp/boot
-cd /data/local/tmp/boot
-cp Image.gz-dtb kernel
-cp initramfs.cpio.gz ramdisk.cpio
-# поправить header: cmdline=console=ttyMT0,921600n1 root=/dev/ram0 rootwait init=/init
-magiskboot repack boot-stock.img /sdcard/boot-linux.img
-```
-
-Прошивка: TWRP → Install → Boot/System. Откат — стоковый `magisk_patched-*.img`.
-
-## Известные ограничения
-
-- Wi-Fi (CONSYS MT6631) и камера — Android-проприетарные, в Linux-руте не заработают;
-  для сети — USB-донгл.
-- Дисплей в 3.18 идёт через MTK-овский `mtkfb` (не DRM) — fb-консоль работает,
-  X/Wayland поверх mainline-DRM — нет.
-- LCM: стоковое ядро реально работает с панелью **nt35532 (BOE)**, 1080×1920
-  (в dmesg — `nt35532--boe--tps65132_enable`). Записи `rm67191_fhd_dsi_vdo` и
-  `r63419_wqhd_...` в DT не используются — патчить LCM не нужно.
-
-Подробности: `references/nikel-build.md`.
+Обновление — новым rootfs/boot из GitHub Actions (TWRP-zip), OTA нет.
