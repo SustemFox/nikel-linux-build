@@ -128,3 +128,64 @@ alias mc='libertine-launch -i noble mc'
 
 Пакеты живут в `~/.cache/libertine-container/noble/rootfs/` на `/userdata`
 (44 ГБ), корень остаётся нетронутым и заменяемым при OTA.
+
+
+---
+
+## Сверка образа с устройством (2026-12-01 18:20)
+
+### Ядро: прошивать не нужно
+
+| | md5 конфига |
+|---|---|
+| устройство | `255fde578d46d794b6ec4a2557f2086e` |
+| сборка 37 | `255fde578d46d794b6ec4a2557f2086e` |
+
+Совпадает. Размер ядра отличается на 2 байта (8927175 против 8927177) — это
+разница в строке версии/времени сборки, не в коде. Все правки ядра
+(`CAM_CAL` off, HPS, `reset_eth_ioctl`) уже стоят на устройстве.
+
+### `ubuntu.img` не затрагивает `/home`
+
+Проверено `findmnt`:
+
+```
+/        -> /dev/loop0                                  (образ)
+/home    -> /dev/mmcblk0p29[/user-data]                 (bind, ВЫЖИВЕТ)
+/opt/click.ubuntu.com -> /dev/mmcblk0p29[/system-data/...]  (bind, ВЫЖИВЕТ)
+/etc/writable         -> /dev/mmcblk0p29[/system-data/...]  (bind, ВЫЖИВЕТ)
+```
+
+То есть переустановка `ubuntu.img` **не уничтожает** Libertine-контейнер
+(2 ГБ) и click-приложения. Ранее я писал обратное — это была ошибка.
+
+### Что было сделано вместо переустановки
+
+Накатил недостающие файлы из `device_nikel.tar.xz` (сборка 37) прямо в
+систему, `mount -o remount,rw /` → установка → `remount,ro`:
+
+```
+/usr/libexec/nikel/libertine-fixups.sh              0755, 2331 B
+/usr/lib/systemd/system/nikel-libertine-fixups.service  0644, 1318 B
+.../multi-user.target.wants/nikel-libertine-fixups.service  -> симлинк
+```
+
+Проверено:
+
+| проверка | результат |
+|---|---|
+| `systemctl is-enabled` | `enabled` |
+| после перезагрузки | `active`, лог `libertine-fixups: done` |
+| `getattr(args, 'type'` в LCM | применён |
+| `partial` владелец | `32011:32011` |
+| `resolv.conf` в контейнере | на месте |
+| `install-package -i noble -p unzip` | установился |
+| `libertine-launch -i noble /usr/bin/unzip -v` | `UnZip 6.00` |
+| `/` | `ro` |
+| `NIKEL_WRITABLE` | `0` |
+| HAL камеры | жив |
+
+### Когда всё же переустанавливать образ
+
+Когда появится настоящая причина — например ядро с исправлением калибровки
+камеры. Ради двух файлов оверлея 8 ГБ трафика и лишний риск не нужны.
