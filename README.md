@@ -21,7 +21,7 @@ Ubuntu Touch 24.04 (Halium 9) для Redmi Note 4X MTK (Xiaomi nikel, MT6797 / H
 
 ### Камера — что сделано
 - `CONFIG_MTK_MRDUMP_KEY` выключен (550db1b): EINT29 = GPIO29 (PDN sub-камеры) вызывал KEY_RESTART и выключение.
-- `android.hidl.memory@1.0-impl.so` 8.1 из OTA SHIFT6m → `/android/vendor/lib{,64}/hw/` (Pie-версия падала на ABI libc++). Пока положено вручную, в образ не внесено.
+- `android.hidl.memory@1.0-impl.so` 8.1 из OTA SHIFT6m → `/android/vendor/lib{,64}/hw/` (Pie-версия падала на ABI libc++). shift-vendor кладёт его в shift6m-system-cam.tar.zst (lib*/hw); при установке скопировать в /userdata/shift-vendor/lib*/hw. В TWRP-zip vendor пока не входит (issue).
 - Runtime-обход до проверки CAM_CAL: `setprop debug.lsc_mgr.enable 0`, `debug.lsc_mgr.manual_tsf 0` (иначе HAL падает в TsfCore).
 
 ## Источники

@@ -68,6 +68,15 @@ for d in "$SR/lib64" "$SR/lib"; do
     esac
   done
 done
+# The Pie android.hidl.memory@1.0-impl.so crashes on the libc++ ABI with this
+# vendor; the camera needs the 8.1 one from the same OTA in vendor/lib*/hw.
+# Shipped in the system-cam tar under lib*/hw; copy it into
+# /userdata/shift-vendor/lib*/hw when installing.
+for a in lib64 lib; do
+  if [ -f "$SR/$a/hw/android.hidl.memory@1.0-impl.so" ]; then
+    mkdir -p "syscam/$a/hw" && sudo cp -a "$SR/$a/hw/android.hidl.memory@1.0-impl.so" "syscam/$a/hw/" || true
+  fi
+done
 echo "== syscam lib64: $(ls syscam/lib64 2>/dev/null | wc -l) files"
 echo "== syscam lib:   $(ls syscam/lib 2>/dev/null | wc -l) files"
 echo "== PROJECT_TUNING in syscam:"
