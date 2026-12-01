@@ -8,11 +8,12 @@
 #
 # Settings: /etc/default/nikel-android-services
 set -u
-NIKEL_GRAPHICS_HALS="configstore-hal-1-0 gralloc-2-0 hwcomposer-2-1"
+NIKEL_GRAPHICS_HALS="configstore-hal-1-0 gralloc-2-0 hwcomposer-2-1 pq-2-0"
 NIKEL_POWER_HAL=1            # power-hal-1-1 (vendor.mediatek.hardware.power@1.1)
 NIKEL_WIFI=1
-# vendor services that only spin (no TEE/fingerprint/PQ on nikel): stopped after the HALs
-NIKEL_STOP_SERVICES="teei_daemon pq-2-0 fps_hal ipsec_mon keymaster-3-0 wifi_hal_legacy"
+# vendor services that only spin (no TEE/fingerprint on nikel): stopped after the HALs.
+# pq-2-0 must run: without it the composer asks init for IPictureQuality ~230 times a second.
+NIKEL_STOP_SERVICES="teei_daemon fps_hal ipsec_mon keymaster-3-0 wifi_hal_legacy"
 [ -f /etc/default/nikel-android-services ] && . /etc/default/nikel-android-services
 
 aprop()  { lxc-attach -n android -- /system/bin/getprop "$@" 2>/dev/null; }
