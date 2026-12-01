@@ -1,0 +1,11 @@
+[Unit]
+Description=nikel: /dev/CAM_CAL_DRVCAM_CAL_DRV link for the camera HAL
+After=lxc-android-config.service nikel-android-hals.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/libexec/nikel/camcal-link.sh
+
+[Install]
+WantedBy=multi-user.target

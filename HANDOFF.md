@@ -1,6 +1,6 @@
 # HANDOFF: Ubuntu Touch (Halium 9) на Redmi Note 4/4X MTK (nikel, MT6797)
 
-## Статус на 2026-12-01 (ветка ut-nikel, 51d10c0)
+## Статус на 2026-12-01 (ветка ut-nikel, после 4db91fc)
 
 | Что | Состояние |
 |---|---|
@@ -15,10 +15,18 @@
 | Bluetooth | hci0 поднимается (патч MWS), с устройством не проверено |
 | NVRAM | монтируется `nikel-nvdata.service` |
 | Отпечаток (FPC1145) | не работает, biometryd замаскирован |
-| Звук, камера, GPS, NFC, SD/OTG | не проверены |
+| Камера (основная S5K3L8) | превью работает без калибровки (LSC выключен); фронталка не отвечает, AF не проверен |
+| Звук, GPS, NFC, SD/OTG | не проверены |
 | apparmor.service | failed, не разобран |
 
 Обновление системы — новым rootfs/boot из GitHub Actions (TWRP-zip), OTA нет.
+
+### Камера: где остановились (issue #2)
+- EEPROM i2c-2 0x58 (8-bit 0xB0), заголовок `ff 00 0b 01` = 0x010b00ff (стандартный MTK). Дамп: `/userdata/eeprom-0x58-20261201.bin`.
+- Ядро (патч 0013): S5K3L8 в `g_camCalList`, проверка CID проходит (`nikel cid 0x10b00ff at 0x58` в dmesg).
+- HAL SHIFT6m (libcameracustom, CamCal ver1210) открывает `/dev/CAM_CAL_DRVCAM_CAL_DRV`; ссылку ставит `nikel-camcal-link.service`.
+- Стена: таблица layout HAL ждёт ID модулей SHIFT (0x02/0xdd/0x23/0x24, CID 0xff) → `LayoutType 0x8`, `ERR_NO_SHADING`/`ERR_NO_3A_GAIN`, pregain 0.
+- Дальше: найти в libcameracustom раскладку SHIFT (смещения ID/AWB/LSC) и отдавать из ядра EEPROM nikel в этой раскладке.
 
 ### Следующие шаги
 1. Отпечаток: проверить HAL FPC в vendor и драйвер в ядре, затем снять маску biometryd.
