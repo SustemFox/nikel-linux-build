@@ -1,9 +1,9 @@
 # nikel: what /usr/libexec/nikel/android-services.sh starts in the Android container.
-NIKEL_GRAPHICS_HALS="configstore-hal-1-0 gralloc-2-0 hwcomposer-2-1"
+NIKEL_GRAPHICS_HALS="configstore-hal-1-0 gralloc-2-0 hwcomposer-2-1 pq-2-0"
 # MediaTek power HAL (vendor.mediatek.hardware.power@1.1). It drives PPM/perfservice;
 # set to 0 if it overrides the kernel's PPM defaults badly.
 NIKEL_POWER_HAL=1
 NIKEL_WIFI=1
 # Vendor services stopped after the HALs. teei_daemon (Microtrust TEE, SHIFT only) spun one
 # CPU core at ~93% and flooded logd; the others crash-loop. Empty this to keep them.
-NIKEL_STOP_SERVICES="teei_daemon pq-2-0 fps_hal ipsec_mon keymaster-3-0 wifi_hal_legacy"
+NIKEL_STOP_SERVICES="teei_daemon fps_hal ipsec_mon keymaster-3-0 wifi_hal_legacy"
