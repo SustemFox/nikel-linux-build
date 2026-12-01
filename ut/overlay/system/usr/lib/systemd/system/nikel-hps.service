@@ -1,0 +1,14 @@
+[Unit]
+Description=Nikel: keep all CPUs online, disable MTK HPS hotplug
+After=sysinit.target
+Before=multi-user.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+# HPS parks cores without perfservice hints: only 2-3 of 10 stay online and
+# cluster2 toggles every ~40 ms. cpufreq/PPM still scale frequencies.
+ExecStart=/bin/sh -c "echo 0 > /proc/hps/enabled; for c in 1 2 3 5 6 7 8 9; do echo 1 > /sys/devices/system/cpu/cpu$c/online; done"
+
+[Install]
+WantedBy=multi-user.target

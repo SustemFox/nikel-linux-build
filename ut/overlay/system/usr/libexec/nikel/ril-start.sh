@@ -30,16 +30,21 @@ sp ro.mtk_enable_md1 1
 sp ro.mtk_enable_md3 1
 
 # RIL needs NVRAM restored first (nikel-nvdata + nvram_daemon).
-for i in $(seq 1 90); do
-    [ "$(gp service.nvram_init)" = "Ready" ] && break
-    sleep 1
-done
-
-$E /system/bin/setprop ctl.start gsm0710muxd
-for i in $(seq 1 20); do
-    [ -e /proc/$P/root/dev/radio/pttycmd1 ] && break
-    sleep 1
-done
-$E /system/bin/setprop ril.mtk 1
-$E /system/bin/setprop ril.rilproxy 1
+# The wait for /dev/radio/pttycmd1 takes ~20 s; it used to run in the foreground
+# and blocked nikel-ril.service (Before=ofono.service), delaying
+# graphical.target by ~30 s. ofono retries the modem on its own, so the whole
+# modem-start chain runs in the background now.
+(
+    for i in $(seq 1 90); do
+        [ "$(gp service.nvram_init)" = "Ready" ] && break
+        sleep 1
+    done
+    $E /system/bin/setprop ctl.start gsm0710muxd
+    for i in $(seq 1 20); do
+        [ -e /proc/$P/root/dev/radio/pttycmd1 ] && break
+        sleep 1
+    done
+    $E /system/bin/setprop ril.mtk 1
+    $E /system/bin/setprop ril.rilproxy 1
+) >/var/log/nikel-ril-bg.log 2>&1 &
 exit 0
