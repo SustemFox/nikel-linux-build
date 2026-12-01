@@ -1,0 +1,35 @@
+[Unit]
+Description=nikel: make Libertine usable (apt in a chroot on /userdata)
+# Ubuntu Touch keeps the root filesystem read-only on purpose so an OTA can
+# replace it wholesale, and puts installable software in a Libertine container
+# instead. On this port that path was broken in four separate ways, all fixed
+# by libertine-fixups.sh:
+#
+#   libertine-container-manager dies with
+#     AttributeError: 'Namespace' object has no attribute 'type'
+#   on Python 3.12 for every subcommand except create, because args.type is read
+#   at top level while --type is only declared on the create subparser.
+#
+#   apt inside the container cannot download:
+#     open (13: Permission denied) .../archives/partial/...
+#   because those dirs end up owned by uid 42 (_apt) while the container runs as
+#   the phablet uid.
+#
+#   no resolver in the container:
+#     Temporary failure resolving 'mirror.yandex.ru'
+#
+#   a package left in state "installing" makes Libertine answer "already
+#   installed" while dpkg has nothing.
+#
+# The script is idempotent, so running it every boot is harmless and repairs a
+# container that got wedged later.
+After=local-fs.target
+RequiresMountsFor=/userdata
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/sh /usr/libexec/nikel/libertine-fixups.sh
+
+[Install]
+WantedBy=multi-user.target
