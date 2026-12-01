@@ -41,6 +41,41 @@ else  # 8.1 without a separate vndk dir: take the HIDL interface libs from lib/l
   sudo cp -a $SR/lib/android.hardware.*.so $SR/lib/android.hidl.*.so $SR/lib/vendor.*.so vndksp/vndk/lib/ 2>/dev/null || true
 fi
 echo "== vndk count"; ls vndksp/vndk/lib64 | wc -l
+
+# The camera HAL looks up constructCustStaticMetadata_PROJECT_TUNING_3A_* and
+# does NOT find it in the vendor copy of libcameracustom.so (that one only has
+# DEVICE_TUNING_*). In MTK 8.1 the project tuning library can sit in the system
+# partition instead, and extract.sh used to throw the whole system side away
+# except VNDK. Keep every camera/3A/tuning library from the system image so we
+# can compare and pick the right one.
+mkdir -p syscam/lib64 syscam/lib
+for d in $SR/lib64 $SR/lib; do
+  [ -d "$d" ] || continue
+  tgt=syscam/lib64; [ "$d" = "$SR/lib" ] && tgt=syscam/lib
+  for f in "$d"/*.so; do
+    b=$(basename "$f")
+    case "$b" in
+      libcameracustom*|libcam.halsensor*|libcam.hal3a*|libcamalgo*|libcam3a*|\
+      libmtkcam_*|libcamdrv_tuning_mgr*|libn3d3a*|lib3a*|libcam.*|libmhal*|\
+      libcamera2ndk*|libcamutils*|libcam_utils*|libcamalgobase*|libcustom_nvram*)
+        sudo cp -a "$f" "$tgt/" 2>/dev/null || true ;;
+    esac
+  done
+done
+echo "== syscam lib64"; ls syscam/lib64 2>/dev/null | wc -l
+echo "== syscam lib"; ls syscam/lib 2>/dev/null | wc -l
+echo "== PROJECT_TUNING in syscam?"
+for f in syscam/lib64/*.so syscam/lib/*.so; do
+  [ -f "$f" ] || continue
+  n=$(strings "$f" 2>/dev/null | grep -c 'PROJECT_TUNING')
+  [ "$n" -gt 0 ] 2>/dev/null && echo "  $f: $n"
+done
+echo "== S5K3L8 tuning symbols in syscam libcameracustom?"
+for f in syscam/lib64/libcameracustom.so syscam/lib/libcameracustom.so; do
+  [ -f "$f" ] && echo "  $f: $(strings "$f" 2>/dev/null | grep -ci S5K3L8) S5K3L8, $(strings "$f" 2>/dev/null | grep -c constructCustStaticMetadata) csm"
+done
+
 sudo tar -C v -cf - . | zstd -19 -T0 > "../$OUT/shift6m-vendor.tar.zst"
 sudo tar -C vndksp -cf - . | zstd -19 -T0 > "../$OUT/shift6m-vndk-sp.tar.zst"
+sudo tar -C syscam -cf - . | zstd -19 -T0 > "../$OUT/shift6m-system-cam.tar.zst"
 ls -la "../$OUT"

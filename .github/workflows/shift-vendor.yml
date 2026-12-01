@@ -22,5 +22,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           TAG=shift6m-vendor-${{ github.run_id }}
-          gh release create "$TAG" out/shift6m-vendor.tar.zst out/shift6m-vndk-sp.tar.zst --target "$GITHUB_SHA" --prerelease \
+          gh release create "$TAG" out/shift6m-vendor.tar.zst out/shift6m-vndk-sp.tar.zst out/shift6m-system-cam.tar.zst --target "$GITHUB_SHA" --prerelease \
             --title "$TAG" --notes "/vendor из $OTA_URL (для nikel Halium 9). Не прошивать, только для /android/vendor."
