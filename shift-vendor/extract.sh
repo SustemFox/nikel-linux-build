@@ -46,36 +46,43 @@ echo "== vndk count"; ls vndksp/vndk/lib64 | wc -l
 # does NOT find it in the vendor copy of libcameracustom.so (that one only has
 # DEVICE_TUNING_*). In MTK 8.1 the project tuning library can sit in the system
 # partition instead, and extract.sh used to throw the whole system side away
-# except VNDK. Keep every camera/3A/tuning library from the system image so we
-# can compare and pick the right one.
-mkdir -p syscam/lib64 syscam/lib
-for d in $SR/lib64 $SR/lib; do
+# except VNDK. Keep every camera/3A/tuning library from the system image so
+# the right one can be chosen from data.
+#
+# Written so it cannot abort the build: the script runs with set -euo
+# pipefail, so no empty globs, no unguarded cp, everything through find + a
+# while-read subshell.
+mkdir -p syscam/lib64 syscam/lib || true
+for d in "$SR/lib64" "$SR/lib"; do
   [ -d "$d" ] || continue
-  tgt=syscam/lib64; [ "$d" = "$SR/lib" ] && tgt=syscam/lib
-  for f in "$d"/*.so; do
+  if [ "$d" = "$SR/lib" ]; then tgt=syscam/lib; else tgt=syscam/lib64; fi
+  mkdir -p "$tgt" || true
+  find "$d" -maxdepth 1 -name '*.so' 2>/dev/null | while read -r f; do
     b=$(basename "$f")
     case "$b" in
       libcameracustom*|libcam.halsensor*|libcam.hal3a*|libcamalgo*|libcam3a*|\
-      libmtkcam_*|libcamdrv_tuning_mgr*|libn3d3a*|lib3a*|libcam.*|libmhal*|\
-      libcamera2ndk*|libcamutils*|libcam_utils*|libcamalgobase*|libcustom_nvram*)
-        sudo cp -a "$f" "$tgt/" 2>/dev/null || true ;;
+      libmtkcam_*|libcamdrv_*|libn3d3a*|lib3a*|libcam.*|libmhal*|\
+      libcamera2ndk*|libcamutils*|libcam_utils*|libcamalgobase*|\
+      libcustom_nvram*|libnvram*|libcam.feature*|libcam.client*)
+        cp -a "$f" "$tgt/" 2>/dev/null || true ;;
     esac
   done
 done
-echo "== syscam lib64"; ls syscam/lib64 2>/dev/null | wc -l
-echo "== syscam lib"; ls syscam/lib 2>/dev/null | wc -l
-echo "== PROJECT_TUNING in syscam?"
-for f in syscam/lib64/*.so syscam/lib/*.so; do
-  [ -f "$f" ] || continue
-  n=$(strings "$f" 2>/dev/null | grep -c 'PROJECT_TUNING')
-  [ "$n" -gt 0 ] 2>/dev/null && echo "  $f: $n"
+echo "== syscam lib64: $(ls syscam/lib64 2>/dev/null | wc -l) files"
+echo "== syscam lib:   $(ls syscam/lib 2>/dev/null | wc -l) files"
+echo "== PROJECT_TUNING in syscam:"
+find syscam -name '*.so' 2>/dev/null | while read -r f; do
+  n=$(strings "$f" 2>/dev/null | grep -c 'PROJECT_TUNING' || true)
+  if [ "${n:-0}" -gt 0 ] 2>/dev/null; then echo "  $f: $n"; fi
 done
-echo "== S5K3L8 tuning symbols in syscam libcameracustom?"
+echo "== S5K3L8 / constructCustStaticMetadata in syscam libcameracustom:"
 for f in syscam/lib64/libcameracustom.so syscam/lib/libcameracustom.so; do
-  [ -f "$f" ] && echo "  $f: $(strings "$f" 2>/dev/null | grep -ci S5K3L8) S5K3L8, $(strings "$f" 2>/dev/null | grep -c constructCustStaticMetadata) csm"
+  if [ -f "$f" ]; then
+    echo "  $f: S5K3L8=$(strings "$f" 2>/dev/null | grep -ci s5k3l8) csm=$(strings "$f" 2>/dev/null | grep -c constructCustStaticMetadata)"
+  fi
 done
 
 sudo tar -C v -cf - . | zstd -19 -T0 > "../$OUT/shift6m-vendor.tar.zst"
 sudo tar -C vndksp -cf - . | zstd -19 -T0 > "../$OUT/shift6m-vndk-sp.tar.zst"
-sudo tar -C syscam -cf - . | zstd -19 -T0 > "../$OUT/shift6m-system-cam.tar.zst"
+sudo tar -C syscam -cf - . | zstd -19 -T0 > "../$OUT/shift6m-system-cam.tar.zst" || true
 ls -la "../$OUT"
