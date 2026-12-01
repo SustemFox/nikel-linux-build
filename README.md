@@ -3,6 +3,8 @@
 Ubuntu Touch 24.04 (Halium 9) для Redmi Note 4X MTK (Xiaomi nikel, MT6797 / Helio X20).
 Сборка только в GitHub Actions. Подробная история — [HANDOFF.md](HANDOFF.md).
 
+**Установка с нуля:** [docs/INSTALL.md](docs/INSTALL.md).
+
 ## Статус на 2026-12-01 (ветка ut-nikel, 3ec3845)
 
 | Что | Состояние |
