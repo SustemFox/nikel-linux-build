@@ -1,24 +1,12 @@
-From: SustemFox <SustemFox@users.noreply.github.com>
-Subject: [PATCH] cpufreq: interactive: keep MTK hispeed values per cluster
+Subject: [PATCH] cpufreq: interactive: keep MTK automatic tunables policy-local
 
-The MTK interactive governor shares one tunables object across CPU
-policies, while each policy has a separate frequency table. Updating
-tunables from each CPU timer therefore makes hispeed_freq and
-min_sample_time last-writer-wins across clusters.
+Keep sysfs values stable, validate indexed OPPs, and keep the direct
+boost path on the stored global threshold. Read per-CPU state under
+enable_sem and serialize MTK tunable and override access.
 
-Calculate these two values locally for the active policy instead. Apply
-the existing MTK power-mode and perfservice override rules unchanged,
-and use the same per-policy hispeed value in the boost path. Protect the
-shared perfservice override values with a dedicated spinlock.
-
-Keep the existing global sysfs interface and its user-write semantics.
-The sysfs readback now represents the stored user/default value rather
-than the last automatic value written by an arbitrary cluster timer.
-
----
 --- a/drivers/cpufreq/cpufreq_interactive.c
 +++ b/drivers/cpufreq/cpufreq_interactive.c
-@@ -133,6 +133,63 @@
+@@ -133,6 +133,77 @@
  /* For cases where we have single governor instance for system */
  static struct cpufreq_interactive_tunables *common_tunables;
  
@@ -30,6 +18,22 @@ than the last automatic value written by an arbitrary cluster timer.
 + * timer is running instead of publishing them through shared tunables.
 + */
 +static DEFINE_SPINLOCK(mtk_perf_tunables_lock);
++
++/* Caller holds enable_sem and has checked policy and freq_table. */
++static unsigned int mtk_interactive_opp(struct cpufreq_interactive_cpuinfo *pcpu,
++		unsigned int index)
++{
++	unsigned int i;
++	unsigned int freq;
++
++	for (i = 0; i <= index; i++) {
++		freq = pcpu->freq_table[i].frequency;
++		if (freq == CPUFREQ_TABLE_END)
++			return pcpu->policy->max;
++	}
++
++	return freq == CPUFREQ_ENTRY_INVALID ? pcpu->policy->max : freq;
++}
 +
 +static void mtk_interactive_get_tunables(
 +		struct cpufreq_interactive_cpuinfo *pcpu,
@@ -58,13 +62,11 @@ than the last automatic value written by an arbitrary cluster timer.
 +#else
 +	if (ppb_idx == 0 && cluster_id >= 1) {
 +#endif
-+		*hispeed_freq = pcpu->freq_table[0].frequency;
-+		if (min_sample_time)
-+			*min_sample_time = DEFAULT_MIN_SAMPLE_TIME;
++		*hispeed_freq = mtk_interactive_opp(pcpu, 0);
++		*min_sample_time = DEFAULT_MIN_SAMPLE_TIME;
 +	} else {
-+		*hispeed_freq = pcpu->freq_table[freq_idx[ppb_idx]].frequency;
-+		if (min_sample_time)
-+			*min_sample_time = min_sample_t[ppb_idx] * USEC_PER_MSEC;
++		*hispeed_freq = mtk_interactive_opp(pcpu, freq_idx[ppb_idx]);
++		*min_sample_time = min_sample_t[ppb_idx] * USEC_PER_MSEC;
 +
 +		spin_lock_irqsave(&mtk_perf_tunables_lock, flags);
 +		perf_hispeed = hispeed_freq_perf;
@@ -73,7 +75,7 @@ than the last automatic value written by an arbitrary cluster timer.
 +
 +		if (perf_hispeed)
 +			*hispeed_freq = perf_hispeed;
-+		if (perf_min_sample && min_sample_time)
++		if (perf_min_sample)
 +			*min_sample_time = perf_min_sample;
 +	}
 +}
@@ -82,7 +84,15 @@ than the last automatic value written by an arbitrary cluster timer.
  static struct attribute_group *get_sysfs_attr(void);
  
  static void cpufreq_interactive_timer_resched(
-@@ -361,17 +418,8 @@
+@@ -354,28 +425,21 @@
+ 	int cpu_load;
+ 	struct cpufreq_interactive_cpuinfo *pcpu =
+ 		&per_cpu(cpuinfo, data);
+-	struct cpufreq_interactive_tunables *tunables =
+-		pcpu->policy->governor_data;
++	struct cpufreq_interactive_tunables *tunables;
+ 	unsigned int new_freq;
+ 	unsigned int loadadjfreq;
  	unsigned int index;
  	unsigned long flags;
  	u64 max_fvtime;
@@ -97,12 +107,20 @@ than the last automatic value written by an arbitrary cluster timer.
 -	int ppb_idx;
 -	int min_sample_t[4] = {80, 20, 20, 80};
 -#endif
-+	unsigned int hispeed_freq = tunables->hispeed_freq;
-+	unsigned long min_sample_time = tunables->min_sample_time;
++	unsigned int hispeed_freq;
++	unsigned long min_sample_time;
  
  	if (!down_read_trylock(&pcpu->enable_sem))
  		return;
-@@ -394,44 +442,26 @@
+-	if (!pcpu->governor_enabled)
++	if (!pcpu->governor_enabled || !pcpu->policy || !pcpu->freq_table)
++		goto exit;
++	tunables = pcpu->policy->governor_data;
++	if (!tunables)
+ 		goto exit;
+ 
+ 	spin_lock_irqsave(&pcpu->load_lock, flags);
+@@ -394,44 +458,29 @@
  	tunables->boosted = tunables->boost_val || now < tunables->boostpulse_endtime;
  
  #if (defined CONFIG_ARCH_MT6755) || (defined CONFIG_ARCH_MT6797)
@@ -111,11 +129,11 @@ than the last automatic value written by an arbitrary cluster timer.
 -	/* Not to modify if L in default mode */
 -#if defined(CONFIG_MTK_PMIC_CHIP_MT6353)
 -	if (ppb_idx == 0 && (arch_get_cluster_id(pcpu->policy->cpu) >= 1) && !mt_cpufreq_get_chip_id_38()) {
--#else
--	if (ppb_idx == 0 && (arch_get_cluster_id(pcpu->policy->cpu) >= 1)) {
 +	mtk_interactive_get_tunables(pcpu, &hispeed_freq,
 +				     &min_sample_time);
- #endif
+ #else
+-	if (ppb_idx == 0 && (arch_get_cluster_id(pcpu->policy->cpu) >= 1)) {
+-#endif
 -		tunables->hispeed_freq = pcpu->freq_table[0].frequency;
 -		tunables->min_sample_time = DEFAULT_MIN_SAMPLE_TIME;
 -	} else {
@@ -127,7 +145,9 @@ than the last automatic value written by an arbitrary cluster timer.
 -		if (min_sample_time_perf != 0)
 -			tunables->min_sample_time = min_sample_time_perf;
 -	}
--#endif
++	hispeed_freq = tunables->hispeed_freq;
++	min_sample_time = tunables->min_sample_time;
+ #endif
 -
  	if (cpu_load >= tunables->go_hispeed_load || tunables->boosted) {
 -		if (pcpu->policy->cur < tunables->hispeed_freq) {
@@ -147,19 +167,17 @@ than the last automatic value written by an arbitrary cluster timer.
 -		if (new_freq > tunables->hispeed_freq &&
 -				pcpu->policy->cur < tunables->hispeed_freq)
 -			new_freq = tunables->hispeed_freq;
--	}
--
--	if (pcpu->policy->cur >= tunables->hispeed_freq &&
 +		if (new_freq > hispeed_freq &&
 +				pcpu->policy->cur < hispeed_freq)
 +			new_freq = hispeed_freq;
-+	}
-+
+ 	}
+ 
+-	if (pcpu->policy->cur >= tunables->hispeed_freq &&
 +	if (pcpu->policy->cur >= hispeed_freq &&
  	    new_freq > pcpu->policy->cur &&
  	    now - pcpu->pol_hispeed_val_time <
  	    freq_to_above_hispeed_delay(tunables, pcpu->policy->cur)) {
-@@ -460,7 +490,7 @@
+@@ -460,7 +509,7 @@
  	max_fvtime = max(pcpu->pol_floor_val_time, pcpu->loc_floor_val_time);
  	if (new_freq < pcpu->floor_freq &&
  	    pcpu->target_freq >= pcpu->policy->cur) {
@@ -168,7 +186,7 @@ than the last automatic value written by an arbitrary cluster timer.
  			trace_cpufreq_interactive_notyet(
  				data, cpu_load, pcpu->target_freq,
  				pcpu->policy->cur, new_freq);
-@@ -477,7 +507,7 @@
+@@ -477,7 +526,7 @@
  	 * (or the indefinite boost is turned off).
  	 */
  
@@ -177,20 +195,37 @@ than the last automatic value written by an arbitrary cluster timer.
  		pcpu->floor_freq = new_freq;
  		if (pcpu->target_freq >= pcpu->policy->cur ||
  		    new_freq >= pcpu->policy->cur)
-@@ -625,13 +655,18 @@
- 	spin_lock_irqsave(&speedchange_cpumask_lock, flags[0]);
+@@ -617,31 +666,44 @@
+ {
+ 	int i;
+ 	int anyboost = 0;
++	unsigned int hispeed_freq;
+ 	unsigned long flags[2];
+ 	struct cpufreq_interactive_cpuinfo *pcpu;
+ 
+ 	tunables->boosted = true;
+ 
+-	spin_lock_irqsave(&speedchange_cpumask_lock, flags[0]);
++#if (defined CONFIG_ARCH_MT6755) || (defined CONFIG_ARCH_MT6797)
++	spin_lock_irqsave(&mtk_perf_tunables_lock, flags[0]);
++#endif
++	hispeed_freq = tunables->hispeed_freq;
++#if (defined CONFIG_ARCH_MT6755) || (defined CONFIG_ARCH_MT6797)
++	spin_unlock_irqrestore(&mtk_perf_tunables_lock, flags[0]);
++#endif
  
  	for_each_online_cpu(i) {
-+		unsigned int hispeed_freq = tunables->hispeed_freq;
-+
  		pcpu = &per_cpu(cpuinfo, i);
 -		if (tunables != pcpu->policy->governor_data)
-+		if (!pcpu->policy || tunables != pcpu->policy->governor_data)
++		if (!down_read_trylock(&pcpu->enable_sem))
  			continue;
++		if (!pcpu->governor_enabled || !pcpu->policy ||
++		    tunables != pcpu->policy->governor_data) {
++			up_read(&pcpu->enable_sem);
++			continue;
++		}
  
-+#if (defined CONFIG_ARCH_MT6755) || (defined CONFIG_ARCH_MT6797)
-+		mtk_interactive_get_tunables(pcpu, &hispeed_freq, NULL);
-+#endif
++		spin_lock_irqsave(&speedchange_cpumask_lock, flags[0]);
  		spin_lock_irqsave(&pcpu->target_freq_lock, flags[1]);
 -		if (pcpu->target_freq < tunables->hispeed_freq) {
 -			pcpu->target_freq = tunables->hispeed_freq;
@@ -199,8 +234,42 @@ than the last automatic value written by an arbitrary cluster timer.
  			cpumask_set_cpu(i, &speedchange_cpumask);
  			pcpu->pol_hispeed_val_time =
  				ktime_to_us(ktime_get());
-@@ -834,7 +869,13 @@
- 	tunables->hispeed_freq = val;
+ 			anyboost = 1;
+ 		}
+ 		spin_unlock_irqrestore(&pcpu->target_freq_lock, flags[1]);
++		spin_unlock_irqrestore(&speedchange_cpumask_lock, flags[0]);
++		up_read(&pcpu->enable_sem);
+ 	}
+ 
+-	spin_unlock_irqrestore(&speedchange_cpumask_lock, flags[0]);
+-
+ 	if (anyboost)
+ 		wake_up_process(speedchange_task);
+ }
+@@ -819,7 +881,17 @@
+ static ssize_t show_hispeed_freq(struct cpufreq_interactive_tunables *tunables,
+ 		char *buf)
+ {
+-	return sprintf(buf, "%u\n", tunables->hispeed_freq);
++	unsigned int value;
++#if (defined CONFIG_ARCH_MT6755) || (defined CONFIG_ARCH_MT6797)
++	unsigned long flags;
++
++	spin_lock_irqsave(&mtk_perf_tunables_lock, flags);
++#endif
++	value = tunables->hispeed_freq;
++#if (defined CONFIG_ARCH_MT6755) || (defined CONFIG_ARCH_MT6797)
++	spin_unlock_irqrestore(&mtk_perf_tunables_lock, flags);
++#endif
++	return sprintf(buf, "%u\n", value);
+ }
+ 
+ static ssize_t store_hispeed_freq(struct cpufreq_interactive_tunables *tunables,
+@@ -831,10 +903,18 @@
+ 	ret = kstrtoul(buf, 0, &val);
+ 	if (ret < 0)
+ 		return ret;
+-	tunables->hispeed_freq = val;
  
  #if (defined CONFIG_ARCH_MT6755) || (defined CONFIG_ARCH_MT6797)
 -	hispeed_freq_perf = val;
@@ -208,14 +277,39 @@ than the last automatic value written by an arbitrary cluster timer.
 +		unsigned long flags;
 +
 +		spin_lock_irqsave(&mtk_perf_tunables_lock, flags);
++		tunables->hispeed_freq = val;
 +		hispeed_freq_perf = val;
 +		spin_unlock_irqrestore(&mtk_perf_tunables_lock, flags);
 +	}
++#else
++	tunables->hispeed_freq = val;
  #endif
  
  	return count;
-@@ -877,7 +918,13 @@
- 	tunables->min_sample_time = val;
+@@ -862,7 +942,17 @@
+ static ssize_t show_min_sample_time(struct cpufreq_interactive_tunables
+ 		*tunables, char *buf)
+ {
+-	return sprintf(buf, "%lu\n", tunables->min_sample_time);
++	unsigned long value;
++#if (defined CONFIG_ARCH_MT6755) || (defined CONFIG_ARCH_MT6797)
++	unsigned long flags;
++
++	spin_lock_irqsave(&mtk_perf_tunables_lock, flags);
++#endif
++	value = tunables->min_sample_time;
++#if (defined CONFIG_ARCH_MT6755) || (defined CONFIG_ARCH_MT6797)
++	spin_unlock_irqrestore(&mtk_perf_tunables_lock, flags);
++#endif
++	return sprintf(buf, "%lu\n", value);
+ }
+ 
+ static ssize_t store_min_sample_time(struct cpufreq_interactive_tunables
+@@ -874,10 +964,18 @@
+ 	ret = kstrtoul(buf, 0, &val);
+ 	if (ret < 0)
+ 		return ret;
+-	tunables->min_sample_time = val;
  
  #if (defined CONFIG_ARCH_MT6755) || (defined CONFIG_ARCH_MT6797)
 -	min_sample_time_perf = val;
@@ -223,9 +317,40 @@ than the last automatic value written by an arbitrary cluster timer.
 +		unsigned long flags;
 +
 +		spin_lock_irqsave(&mtk_perf_tunables_lock, flags);
++		tunables->min_sample_time = val;
 +		min_sample_time_perf = val;
 +		spin_unlock_irqrestore(&mtk_perf_tunables_lock, flags);
 +	}
++#else
++	tunables->min_sample_time = val;
  #endif
  
  	return count;
+@@ -1256,12 +1354,19 @@
+ 
+ 		freq_table = cpufreq_frequency_get_table(policy->cpu);
+ 		if (tunables) {
++#if (defined CONFIG_ARCH_MT6755) || (defined CONFIG_ARCH_MT6797)
++			spin_lock_irqsave(&mtk_perf_tunables_lock, flags);
++#endif
+ 			if (!tunables->hispeed_freq)
+ 				tunables->hispeed_freq = policy->max;
++#if (defined CONFIG_ARCH_MT6755) || (defined CONFIG_ARCH_MT6797)
++			spin_unlock_irqrestore(&mtk_perf_tunables_lock, flags);
++#endif
+ 		}
+ 
+ 		for_each_cpu(j, policy->cpus) {
+ 			pcpu = &per_cpu(cpuinfo, j);
++			down_write(&pcpu->enable_sem);
+ 			pcpu->policy = policy;
+ 			pcpu->target_freq = policy->cur;
+ 			pcpu->freq_table = freq_table;
+@@ -1271,7 +1376,6 @@
+ 			pcpu->loc_floor_val_time = pcpu->pol_floor_val_time;
+ 			pcpu->pol_hispeed_val_time = pcpu->pol_floor_val_time;
+ 			pcpu->loc_hispeed_val_time = pcpu->pol_floor_val_time;
+-			down_write(&pcpu->enable_sem);
+ 			del_timer_sync(&pcpu->cpu_timer);
+ 			del_timer_sync(&pcpu->cpu_slack_timer);
+ 			cpufreq_interactive_timer_start(tunables, j);
