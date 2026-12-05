@@ -173,7 +173,7 @@ CONFIG_PROC_KCORE=y
 # because include/linux/cpu.h / notifier.h declare it extern. Their original
 # values are load-bearing and are left alone here.
 #
-# The silencing is done by patches/halium/0005-hps-silence-hotplug-logging.patch
+# The silencing is done by patches/halium/0011-hps-mt6797-silence-hotplug-logging.patch
 # instead, which turns hps_info() into pr_debug and drops HPS_HRT_BT_EN.
 # Lowering /proc/sys/kernel/printk does not help either - tested, the messages
 # still land in the ring buffer.
