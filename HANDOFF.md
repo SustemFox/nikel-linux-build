@@ -1,10 +1,10 @@
 # HANDOFF: Ubuntu Touch (Halium 9) на Redmi Note 4/4X MTK (nikel, MT6797)
 
-## Статус на 2026-12-01 (ветка ut-nikel, после 4db91fc)
+## Статус на 2026-12-06 (ветка ut-nikel, после bcf3931)
 
 | Что | Состояние |
 |---|---|
-| Загрузка Ubuntu Touch 24.04 (Halium 9, ядро SHIFT 4.4) | работает, доходит до graphical.target (~1 мин 33 с, причина роста не разобрана) |
+| Загрузка Ubuntu Touch 24.04 (Halium 9, ядро 3.18.60-nikel-halium) | работает, доходит до graphical.target (~1 мин 3 с; 30 с из них — ожидание модема в `nikel-ril`) |
 | Графический интерфейс Lomiri | работает (vendor SHIFT6m 8.1 + VNDK 8.1) |
 | Дисплей, тач, подсветка | работает |
 | Wi-Fi | работает (wmt → wlan0) |

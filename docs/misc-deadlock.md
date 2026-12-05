@@ -1,5 +1,7 @@
 # misc_mtx deadlock — что уже известно
 
+> **Актуальный статус (2026-12-06):** Блокер снят патчем `patches/halium/0004-nikel-misc-refuse-duplicate-register.patch`. Текст ниже сохранён как история расследования.
+
 Состояние на **2026-11-30**, релиз r14, ядро
 `3.18.60-nikel-halium-g3c9dfd39-dirty`.
 
