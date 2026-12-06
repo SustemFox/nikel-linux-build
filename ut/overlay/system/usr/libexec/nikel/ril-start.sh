@@ -37,7 +37,8 @@ done
 
 $E /system/bin/setprop ctl.start gsm0710muxd
 for i in $(seq 1 20); do
-    [ -e /proc/$P/root/dev/radio/pttycmd1 ] && break
+    # The absolute PTY symlink must be resolved inside Android, not on the host.
+    $E /system/bin/sh -c '[ -c /dev/radio/pttycmd1 ]' && break
     sleep 1
 done
 $E /system/bin/setprop ril.mtk 1
